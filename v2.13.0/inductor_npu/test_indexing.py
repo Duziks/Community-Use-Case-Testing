@@ -16,6 +16,7 @@ import sympy
 
 import torch
 from torch._dynamo.source import ConstantSource
+from torch._inductor import config as inductor_config
 from torch._inductor.codegen.cpp import cexpr
 from torch._inductor.codegen.triton import texpr
 from torch._inductor.codegen.wrapper import pexpr
@@ -413,6 +414,7 @@ class TestIndexingSimplification(InductorTestCase):
         expr = s * x + FloorDiv(y, 3)
         self.assertFalse(sizevars.expand_floor_div(expr, (x,)))
 
+    @inductor_config.patch(force_pointwise_cat=False)
     def test_int8_unpack(self):
         @torch.compile
         def f(x):
@@ -426,13 +428,16 @@ class TestIndexingSimplification(InductorTestCase):
         x = torch.randint(0, 255, (2, 4096, 5504), dtype=torch.uint8, device=GPU_TYPE)
 
         triton_code = run_and_get_triton_code(f, x)
-        # Make sure the 2 load uses simplified indexing rather than something like
-        # tl.load(in_ptr0 + ((5504*x1) + (x0 // 2)),
-        self.assertEqual(0, triton_code.count("tl.load(in_ptr0 + (x2 // 2),"))
+        # NPU keeps these producers on ConcatKernel because their op_count
+        # exceeds the pointwise-cat limit. No interleaved pointwise-cat loads.
+        self.assertEqual(triton_code.count("tl.load(in_ptr0 + (x2 // 2),"), 0)
+        expected = torch.stack([x >> 4, x & 15], dim=-1).view(*x.size()[:-1], -1) * 2
+        self.assertEqual(f(x), expected)
         if DO_PERF_TEST:
             ms = benchmarker.benchmark_gpu(lambda: f(x))
             print(f"{ms=:.03f}")
 
+    @inductor_config.patch(force_pointwise_cat=False)
     def test_int8_unpack_dynamic_shape(self):
         @torch.compile(dynamic=True)
         def f(x):
@@ -446,9 +451,11 @@ class TestIndexingSimplification(InductorTestCase):
         x = torch.randint(0, 255, (2, 16, 32), dtype=torch.uint8, device=GPU_TYPE)
 
         triton_code = run_and_get_triton_code(f, x)
-        # Dynamic shape coefficients should still be coalesced through the
-        # pointwise-cat view instead of loading from s*x1 + x0//2.
-        self.assertEqual(0, triton_code.count("tl.load(in_ptr0 + (x2 // 2),"))
+        # Dynamic shapes keep the same NPU ConcatKernel policy as the static
+        # case, without interleaved pointwise-cat loads.
+        self.assertEqual(triton_code.count("tl.load(in_ptr0 + (x2 // 2),"), 0)
+        expected = torch.stack([x >> 4, x & 15], dim=-1).view(*x.size()[:-1], -1) * 2
+        self.assertEqual(f(x), expected)
 
     def test_floordiv_div_sympy_is_integer_bug(self):
         def foo(arg0, arg1, arg2, arg3, arg4, sentinel):

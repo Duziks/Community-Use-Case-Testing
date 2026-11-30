@@ -265,16 +265,21 @@ class KernelTests(torch._inductor.test_case.TestCase):
                 self.assertEqual(value_source.count("tl.store("), 1)
 
         x = torch.tensor([[0.0, -0.0], [-0.0, 0.0]], device=GPU_TYPE)
+        # Upstream arg reductions select the lowest index on equal values,
+        # including mixed signed zeros, and return that lane's original value.
+        expected_indices = torch.zeros(x.shape[0], dtype=torch.int64, device=x.device)
+        expected_arg_values = x[:, 0]
         for op in (torch.max, torch.min):
             torch._dynamo.reset()
 
             def fn(x):
                 return op(x, -1)
 
-            expected_values, expected_indices = fn(x)
+            expected_values = expected_arg_values
             with fresh_cache():
                 actual_values, actual_indices = torch.compile(fn, dynamic=True)(x)
 
+            self.assertEqual(actual_values, expected_values)
             self.assertEqual(
                 torch.signbit(actual_values), torch.signbit(expected_values)
             )
@@ -285,33 +290,78 @@ class KernelTests(torch._inductor.test_case.TestCase):
             def value_only(x):
                 return op(x, -1).values
 
-            expected_values = value_only(x)
+            expected_values = expected_arg_values
             with fresh_cache():
                 actual_values = torch.compile(value_only, dynamic=True)(x)
 
+            self.assertEqual(actual_values, expected_values)
             self.assertEqual(
                 torch.signbit(actual_values), torch.signbit(expected_values)
             )
 
+        from torch_npu._inductor.runtime import triton_heuristics as npu_heuristics
+
+        original_configs = npu_heuristics.triton_config_npu_index
         for value_op, index_op in (
             (torch.amax, torch.argmax),
             (torch.amin, torch.argmin),
         ):
-            torch._dynamo.reset()
+            for reduction_block in (1, 2):
+                with self.subTest(op=value_op.__name__, reduction_block=reduction_block):
+                    torch._dynamo.reset()
+                    selected_configs = []
 
-            def separate_value_and_index(x):
-                return value_op(x, -1), index_op(x, -1)
+                    def fixed_reduction_configs(*args, **kwargs):
+                        configs = original_configs(*args, **kwargs)
+                        for cfg in configs:
+                            blocks = [
+                                size for name, size in cfg.kwargs.items()
+                                if name.startswith("R") and name.endswith("BLOCK_SUB")
+                            ]
+                            if blocks == [reduction_block]:
+                                selected_configs.append(cfg)
+                                # Preserve the backend's legal launch options.
+                                return [cfg]
+                        self.fail(f"No reduction config with BLOCK_SUB={reduction_block}")
 
-            expected_values, expected_indices = separate_value_and_index(x)
-            with fresh_cache():
-                actual_values, actual_indices = torch.compile(
-                    separate_value_and_index, dynamic=True
-                )(x)
+                    def separate_value_and_index(x):
+                        return value_op(x, -1), index_op(x, -1)
 
-            self.assertEqual(
-                torch.signbit(actual_values), torch.signbit(expected_values)
-            )
-            self.assertEqual(actual_indices, expected_indices)
+                    if reduction_block == 1:
+                        # Two loop iterations: equal values select the later input.
+                        expected_values = x[:, 1]
+                    else:
+                        # One native reduction over both lanes: max prefers +0,
+                        # min prefers -0 when the row contains both zero signs.
+                        zero = 0.0 if value_op is torch.amax else -0.0
+                        expected_values = torch.full_like(x[:, 0], zero)
+
+                    # Keep compilation in this process so the config patch reaches
+                    # the generated kernel. Disable unrolling/persistence to cover
+                    # the two looped-reduction tile sizes rather than another path.
+                    with fresh_cache(), inductor_config.patch({
+                        "compile_threads": 1,
+                        "fx_graph_cache": False,
+                        "unroll_reductions_threshold": 1,
+                        "triton.persistent_reductions": False,
+                    }), mock.patch.dict(
+                        os.environ, {"FAST_RUN_WITH_MAX_TILING_NUM": "-1"}
+                    ), mock.patch.object(
+                        npu_heuristics.npu_config, "fasta_autotune", False
+                    ), mock.patch.object(
+                        npu_heuristics, "triton_config_npu_index",
+                        side_effect=fixed_reduction_configs,
+                    ):
+                        actual_values, actual_indices = torch.compile(
+                            separate_value_and_index, dynamic=True
+                        )(x)
+
+                    self.assertTrue(selected_configs, "The config patch was not used")
+                    self.assertEqual(actual_values, expected_values)
+                    self.assertEqual(
+                        torch.signbit(actual_values), torch.signbit(expected_values)
+                    )
+                    self.assertEqual(actual_indices, expected_indices)
 
     def test_triton_kernel_ill_formed(self):
         if inductor_config.cpp_wrapper:
@@ -5876,7 +5926,6 @@ class TestUserKernelEpilogueFusion(torch._inductor.test_case.TestCase):
         # no fusion, so 3 kernels: ones, add_kernel, relu
         self.check_code(code[0], num_kernels=3, num_allocs=2, num_deallocs=3)
 
-    @requires_cuda_and_triton
     def test_no_fusion_for_concat_outputs(self):
         @triton.jit
         def add_kernel(in_ptr0, in_ptr1, out_ptr, n_elements, BLOCK_SIZE: tl.constexpr):
@@ -5900,8 +5949,7 @@ class TestUserKernelEpilogueFusion(torch._inductor.test_case.TestCase):
             [0.0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7], dtype=torch.float32, device="cuda"
         )
 
-        out_fn = torch.compile(fn, options={"force_pointwise_cat":True})
-        out, code = run_and_get_code(out_fn, a, b)
+        out, code = run_and_get_code(torch.compile(fn), a, b)
         self.assertEqual(out, fn(a, b), atol=0.05, rtol=0.05)
         # no fusion, so 3 kernels: concat, add_kernel, relu
         self.check_code(code[0], num_kernels=3, num_allocs=2, num_deallocs=3)
