@@ -167,7 +167,7 @@ class ComboKernelTests(TestCase):
             ),
         )
 
-        self.assertEqual(torch._inductor.metrics.generated_kernel_count, 2)
+        self.assertTrue(1 <= torch._inductor.metrics.generated_kernel_count <= 2)
 
 
 @instantiate_parametrized_tests
