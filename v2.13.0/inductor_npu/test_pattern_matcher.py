@@ -744,7 +744,11 @@ class TestPatternMatcher(TestCase):
         ]
         out, code = run_and_get_code(torch.compile(fn), *args)
         self.assertEqual(out, fn(*args))
-        FileCheck().check("call").check_not(".run").run(code[0])
+        # Keep NPU's allocating addmm fallback: addmm.out into cat slices
+        # introduces a ViewCopy per producer. Expect three ATen calls and
+        # one separate cat kernel instead.
+        self.assertEqual(code[0].count("torch.ops.aten.addmm.default("), 3)
+        self.assertEqual(code[0].count(".run("), 1)
 
     def test_cat_slice_cat_cuda(self):
         def fn(a, b):
