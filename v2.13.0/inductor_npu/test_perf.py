@@ -491,10 +491,7 @@ class FusionTests(TestCase):
             return x
 
         inp = (T(10, 10),)
-        if self.device == "npu":
-            self.assertExpectedInline(count_numel(f, *inp), """435""")
-        else:
-            self.assertExpectedInline(count_numel(f, *inp), """200""")
+        self.assertExpectedInline(count_numel(f, *inp), """200""")
 
     def test_softmax_backward(self):
         def f(grad_out, out):
