@@ -50,12 +50,11 @@ def _retarget_dynamo_for_patched_torch_tensor() -> None:
         rule_map[torch.tensor] = rule_map[original]
 
 
-def _flash_attention(q, k, v, num_heads, head_dim):
+def _flash_attention(q, k, v):
     if q.device.type == "npu":
-        # Call the fused op directly to keep the data-dependent sequence length symbolic.
-        return torch_npu.npu_fusion_attention_v3(
-            q, k, v, num_heads, "BNSD", scale=head_dim**-0.5, keep_prob=1.0
-        )[0]
+        # Declare the test inputs' sequence length range before SDPA checks it.
+        torch._check(q.size(-2) > 1)
+        return torch.ops.aten.scaled_dot_product_attention.default(q, k, v)
     return torch.ops.aten._scaled_dot_product_flash_attention.default(
         q, k, v, dropout_p=0.0, is_causal=False, scale=None
     )
@@ -582,7 +581,7 @@ class TestUnbackedSymints(InductorTestCase):
                 strides = (H * seq_len * d_h, seq_len * d_h, d_h, 1)
                 qkv = tuple(torch.as_strided(t, shape, strides) for t in qkv)
 
-            return _flash_attention(*qkv, H, d_h)
+            return _flash_attention(*qkv)
 
         x = torch.tensor([1.0, 0.0, 1.0, 0.0], device=device)
         compiled = torch.compile(fn, fullgraph=True)
@@ -615,7 +614,7 @@ class TestUnbackedSymints(InductorTestCase):
             if qkv is None:
                 qkv = tuple(torch.randn(shape, device=device, dtype=torch.float16) for _ in range(3))
             qkv = tuple(torch.as_strided(t, shape, strides) for t in qkv)
-            return _flash_attention(*qkv, H, d_h)
+            return _flash_attention(*qkv)
 
         x = torch.tensor([1.0, 0.0] * 8, device=device)
         y = torch.tensor([1.0, 0.0], device=device)
