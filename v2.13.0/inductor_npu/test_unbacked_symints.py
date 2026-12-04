@@ -50,6 +50,17 @@ def _retarget_dynamo_for_patched_torch_tensor() -> None:
         rule_map[torch.tensor] = rule_map[original]
 
 
+def _flash_attention(q, k, v, num_heads, head_dim):
+    if q.device.type == "npu":
+        # Call the fused op directly to keep the data-dependent sequence length symbolic.
+        return torch_npu.npu_fusion_attention_v3(
+            q, k, v, num_heads, "BNSD", scale=head_dim**-0.5, keep_prob=1.0
+        )[0]
+    return torch.ops.aten._scaled_dot_product_flash_attention.default(
+        q, k, v, dropout_p=0.0, is_causal=False, scale=None
+    )
+
+
 class TestUnbackedSymints(InductorTestCase):
     @skipGPUIf(not HAS_GPU, "requires gpu and triton")
     @dynamo_config.patch({"capture_dynamic_output_shape_ops": True})
@@ -559,22 +570,30 @@ class TestUnbackedSymints(InductorTestCase):
                 "scaled_dot_product_flash_attention has no CPU backend"
             )
 
-        def fn(x):
-            B, H, d_h = 2, 4, 8
+        B, H, d_h = 2, 4, 8
+
+        def fn(x, qkv=None):
             nz = torch.nonzero(x)
             seq_len = nz.size(0)
+            shape = (B, H, seq_len, d_h)
+            if qkv is None:
+                qkv = tuple(torch.randn(shape, device=device, dtype=torch.float16) for _ in range(3))
+            else:
+                strides = (H * seq_len * d_h, seq_len * d_h, d_h, 1)
+                qkv = tuple(torch.as_strided(t, shape, strides) for t in qkv)
 
-            q = torch.randn(B, H, seq_len, d_h, device=device, dtype=torch.float16)
-            k = torch.randn(B, H, seq_len, d_h, device=device, dtype=torch.float16)
-            v = torch.randn(B, H, seq_len, d_h, device=device, dtype=torch.float16)
-
-            result = torch.ops.aten._scaled_dot_product_flash_attention.default(
-                q, k, v, dropout_p=0.0, is_causal=False, scale=None
-            )
-            return result
+            return _flash_attention(*qkv, H, d_h)
 
         x = torch.tensor([1.0, 0.0, 1.0, 0.0], device=device)
-        torch.compile(fn, fullgraph=True)(x)
+        compiled = torch.compile(fn, fullgraph=True)
+        if x.device.type == "npu":
+            # Give eager and compiled attention the same Q/K/V storage.
+            qkv = tuple(
+                torch.randn(B, H, x.numel(), d_h, device=device, dtype=torch.float16) for _ in range(3)
+            )
+            torch.testing.assert_close(compiled(x, qkv), fn(x, qkv))
+        else:
+            compiled(x)
 
     @skipIfXpu(msg="FlashAttentionForward headdim limitation on xpu")
     @skipGPUIf(not HAS_GPU, "requires gpu and triton")
@@ -582,29 +601,32 @@ class TestUnbackedSymints(InductorTestCase):
     @dynamo_config.patch({"capture_dynamic_output_shape_ops": True})
     def test_sdfpa_unbacked_strides(self, device):
         if device == "cpu":
-            raise unittest.SkipTest("scaled_dot_product_attention has no CPU backend")
+            raise unittest.SkipTest("scaled_dot_product_flash_attention has no CPU backend")
 
-        def fn(x, y):
-            B, H, d_h = 2, 4, 16
+        B, H, d_h = 2, 4, 16
+
+        def fn(x, y, qkv=None):
             nz = torch.nonzero(x)
             seq_len = nz.size(0)
-            y = torch.nonzero(y).size(0)
-            strides = (H * seq_len * d_h, seq_len * d_h, d_h, y)
+            last_stride = torch.nonzero(y).size(0)
+            shape = (B, H, seq_len, d_h)
+            strides = (H * seq_len * d_h, seq_len * d_h, d_h, last_stride)
 
-            q = torch.randn(B, H, seq_len, d_h, device=device, dtype=torch.float16)
-            k = torch.randn(B, H, seq_len, d_h, device=device, dtype=torch.float16)
-            v = torch.randn(B, H, seq_len, d_h, device=device, dtype=torch.float16)
-            q = torch.as_strided(q, size=(B, H, seq_len, d_h), stride=strides)
-            k = torch.as_strided(k, size=(B, H, seq_len, d_h), stride=strides)
-            v = torch.as_strided(v, size=(B, H, seq_len, d_h), stride=strides)
-            result = torch.ops.aten._scaled_dot_product_flash_attention.default(
-                q, k, v, dropout_p=0.0, is_causal=False, scale=None
-            )
-            return result
+            if qkv is None:
+                qkv = tuple(torch.randn(shape, device=device, dtype=torch.float16) for _ in range(3))
+            qkv = tuple(torch.as_strided(t, shape, strides) for t in qkv)
+            return _flash_attention(*qkv, H, d_h)
 
         x = torch.tensor([1.0, 0.0] * 8, device=device)
         y = torch.tensor([1.0, 0.0], device=device)
-        torch.compile(fn, fullgraph=True)(x, y)
+        compiled = torch.compile(fn, fullgraph=True)
+        if x.device.type == "npu":
+            qkv = tuple(
+                torch.randn(B, H, x.numel(), d_h, device=device, dtype=torch.float16) for _ in range(3)
+            )
+            torch.testing.assert_close(compiled(x, y, qkv), fn(x, y, qkv))
+        else:
+            compiled(x, y)
 
     @skipGPUIf(not HAS_GPU, "torch.compile for gpu requires triton")
     @dynamo_config.patch({"capture_dynamic_output_shape_ops": True})
