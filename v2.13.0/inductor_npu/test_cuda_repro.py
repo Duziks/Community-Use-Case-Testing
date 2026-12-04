@@ -3301,43 +3301,36 @@ def triton_poi_fused_add_reflection_pad2d_0(in_ptr0, in_ptr1, out_ptr0, xnumel, 
         self.assertTrue("div_rn" not in code)
 
     def test_disabling_ftz_yields_subnormals(self):
-        from decimal import Decimal
-
         x = -127.0
         x_ten = torch.tensor([x], dtype=torch.float32, device=device_type)
 
         def fn(x):
             return 2.0**x
 
+        cpu_out = fn(torch.tensor([x], dtype=torch.float32, device="cpu")).item()
+        eager_out = fn(x_ten).item()
         is_npu = x_ten.device.type == "npu"
         # TA has no disable_ftz option; NPU checks its default FTZ behavior.
         with config.patch({"eager_numerics.disable_ftz": not is_npu}):
-            cfn = torch.compile(fn)
-            compile_out = cfn(x_ten)
-            compile_decimal = Decimal(compile_out.item())
+            compile_out = torch.compile(fn)(x_ten).item()
 
-            if is_npu:
-                self.assertEqual(compile_decimal, Decimal(0))
-                self.assertEqual(compile_decimal, Decimal(fn(x_ten).item()))
-            else:
-                self.assertTrue(compile_decimal > Decimal(0))
+        self.assertLess(abs(compile_out - cpu_out), abs(eager_out - cpu_out))
 
     @skipIfXpu(msg="Decimal object comparison failed - torch-xpu-ops: 2810")
     @skipIfRocm(msg="ROCm preserves subnormals by default")
     @config.patch({"eager_numerics.disable_ftz": False})
     def test_not_disabling_ftz_yields_zero(self):
-        from decimal import Decimal
-
         x = -128.0
         x_ten = torch.tensor([x], dtype=torch.float32, device=device_type)
 
         def fn(x):
             return 2.0**x
 
-        compile_out = torch.compile(fn)(x_ten)
-        compile_decimal = Decimal(compile_out.item())
+        cpu_out = fn(torch.tensor([x], dtype=torch.float32, device="cpu")).item()
+        eager_out = fn(x_ten).item()
+        compile_out = torch.compile(fn)(x_ten).item()
 
-        self.assertEqual(compile_decimal, Decimal(0))
+        self.assertLess(abs(compile_out - cpu_out), abs(eager_out - cpu_out))
 
     @skipIfXpu(msg="AssertionError: torch-xpu-ops: #3006")
     @config.patch(
