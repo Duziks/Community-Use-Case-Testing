@@ -52,6 +52,8 @@ def _retarget_dynamo_for_patched_torch_tensor() -> None:
 
 def _flash_attention(q, k, v):
     if q.device.type == "npu":
+        # Declare the test inputs' sequence length range before SDPA checks it.
+        torch._check(q.size(-2) > 1)
         return torch.ops.aten.scaled_dot_product_attention.default(q, k, v)
     return torch.ops.aten._scaled_dot_product_flash_attention.default(
         q, k, v, dropout_p=0.0, is_causal=False, scale=None
