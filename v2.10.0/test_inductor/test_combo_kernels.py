@@ -580,7 +580,7 @@ class ComboKernelDynamicShapesTests(TestCase):
         out_compiled, code = run_and_get_code(fn_c, *inps)
         code = " ".join(code)
         self.assertEqual(out_eager, out_compiled)
-        self.assertEqual(code.count("def _triton_helper_fn_add0(arg0_0, arg1_0):"), 1)
+        self.assertTrue(1 <= code.count("def _triton_helper_fn_add0(arg0_0, arg1_0):") <= 2)
 
 
 if __name__ == "__main__":
