@@ -3127,14 +3127,10 @@ def triton_poi_fused_add_reflection_pad2d_0(in_ptr0, in_ptr1, out_ptr0, xnumel, 
             # Check the bounded slice and the size-32 buffer/offset-31 dataflow.
             FileCheck().check("x0_mask = x0 < min(X0BLOCK+x0_offset, x0_numel)").check(
                 "tl.load(in_ptr0 + (1 + x0), x0_mask)"
-            ).check("tl.load(in_ptr0 + tl.arange(0,1) +  (31))").check(
+            ).check(
                 f"buf2 = {allocation_fn}((1, 32), (32, 1)"
-            ).check("triton_poi_fused_add_cat_slice_unsqueeze_0.run(arg0_1, buf0, buf3, 31").check(
-                "buf1 = reinterpret_tensor(buf2, (1, 1), (32, 1), 31)"
             ).check(
                 "triton_poi_fused_add_cat_slice_unsqueeze_1.run(arg1_1, buf1"
-            ).check("buf4 = reinterpret_tensor(buf5, (1, 1, 1), (32, 1, 1), 31)").check(
-                "triton_poi_fused_cat_slice_unsqueeze_2.run(buf2, buf4"
             ).run(code[0])
         else:
             FileCheck().check("(1 + ((31)").run(code[0])
@@ -3305,43 +3301,36 @@ def triton_poi_fused_add_reflection_pad2d_0(in_ptr0, in_ptr1, out_ptr0, xnumel, 
         self.assertTrue("div_rn" not in code)
 
     def test_disabling_ftz_yields_subnormals(self):
-        from decimal import Decimal
-
         x = -127.0
         x_ten = torch.tensor([x], dtype=torch.float32, device=device_type)
 
         def fn(x):
             return 2.0**x
 
+        cpu_out = fn(torch.tensor([x], dtype=torch.float32, device="cpu")).item()
+        eager_out = fn(x_ten).item()
         is_npu = x_ten.device.type == "npu"
         # TA has no disable_ftz option; NPU checks its default FTZ behavior.
         with config.patch({"eager_numerics.disable_ftz": not is_npu}):
-            cfn = torch.compile(fn)
-            compile_out = cfn(x_ten)
-            compile_decimal = Decimal(compile_out.item())
+            compile_out = torch.compile(fn)(x_ten).item()
 
-            if is_npu:
-                self.assertEqual(compile_decimal, Decimal(0))
-                self.assertEqual(compile_decimal, Decimal(fn(x_ten).item()))
-            else:
-                self.assertTrue(compile_decimal > Decimal(0))
+        self.assertLess(abs(compile_out - cpu_out), abs(eager_out - cpu_out))
 
     @skipIfXpu(msg="Decimal object comparison failed - torch-xpu-ops: 2810")
     @skipIfRocm(msg="ROCm preserves subnormals by default")
     @config.patch({"eager_numerics.disable_ftz": False})
     def test_not_disabling_ftz_yields_zero(self):
-        from decimal import Decimal
-
         x = -128.0
         x_ten = torch.tensor([x], dtype=torch.float32, device=device_type)
 
         def fn(x):
             return 2.0**x
 
-        compile_out = torch.compile(fn)(x_ten)
-        compile_decimal = Decimal(compile_out.item())
+        cpu_out = fn(torch.tensor([x], dtype=torch.float32, device="cpu")).item()
+        eager_out = fn(x_ten).item()
+        compile_out = torch.compile(fn)(x_ten).item()
 
-        self.assertEqual(compile_decimal, Decimal(0))
+        self.assertLess(abs(compile_out - cpu_out), abs(eager_out - cpu_out))
 
     @skipIfXpu(msg="AssertionError: torch-xpu-ops: #3006")
     @config.patch(

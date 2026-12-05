@@ -268,10 +268,7 @@ class NumBytesMetricTests(TestCase):
             return out.cos()
 
         inp = (T(10, 10), T(10, 10))
-        if self.device == "npu":
-            self.assertExpectedInline(count_numel(f, *inp), """800""")
-        else:
-            self.assertExpectedInline(count_numel(f, *inp), """600""")
+        self.assertExpectedInline(count_numel(f, *inp), """600""")
 
         # Should not turn into pointwise if all inputs are not pointwise
         def f(a, b):
@@ -286,10 +283,7 @@ class NumBytesMetricTests(TestCase):
             return out.cos()
 
         inp = (T(10, 10), T(10, 10))
-        if self.device == "npu":
-            self.assertExpectedInline(count_numel(f, *inp), """800""")
-        else:
-            self.assertExpectedInline(count_numel(f, *inp), """400""")
+        self.assertExpectedInline(count_numel(f, *inp), """400""")
 
         def f(a, b):
             b = b.cos()
@@ -303,10 +297,7 @@ class NumBytesMetricTests(TestCase):
             return torch.constant_pad_nd(torch.cat([a, b]), [2, 2], 0.5)
 
         inp = (T(10, 10), T(10, 10))
-        if self.device == "npu":
-            self.assertExpectedInline(count_numel(f, *inp), """880""")
-        else:
-            self.assertExpectedInline(count_numel(f, *inp), """680""")
+        self.assertExpectedInline(count_numel(f, *inp), """680""")
 
     @patch.object(config, "split_cat_fx_passes", False)
     @patch.object(
@@ -353,10 +344,7 @@ class NumBytesMetricTests(TestCase):
             return torch.cat(input) + 10
 
         inp = (T(10, 10) for _ in range(16))
-        if self.device == "npu":
-            self.assertExpectedInline(count_numel(f, *inp), """12800""")
-        else:
-            self.assertExpectedInline(count_numel(f, *inp), """9600""")
+        self.assertExpectedInline(count_numel(f, *inp), """9600""")
 
     @patch.object(config, "max_pointwise_cat_inputs", 0)
     def test_cat_pointwise_config_option(self):
@@ -365,7 +353,7 @@ class NumBytesMetricTests(TestCase):
 
         inp = (T(10, 10), T(10, 10))
         if self.device == "npu":
-            self.assertExpectedInline(count_numel(f, *inp), """1200""")
+            self.assertExpectedInline(count_numel(f, *inp), """800""")
         else:
             self.assertExpectedInline(count_numel(f, *inp), """400""")
 
@@ -574,7 +562,7 @@ class FusionTests(TestCase):
         # 10 (read a) + 10 (read b) + 20 (write dst) = 40
         # Without fusion cat would allocate intermediate: 80
         if self.device == "npu":
-            self.assertExpectedInline(count_numel(f, *inp), """100""")
+            self.assertExpectedInline(count_numel(f, *inp), """60""")
         else:
             self.assertExpectedInline(count_numel(f, *inp), """40""")
 

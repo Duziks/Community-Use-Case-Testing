@@ -841,7 +841,7 @@ class PaddingTest(TestCaseBase):
                 size_padded[-1] = (
                     (size_padded[-1] + pad_elems - 1) // pad_elems * pad_elems
                 )
-            full = torch.randn(size_padded, dtype=torch.float32)
+            full = torch.randn(size_padded, dtype=torch.float32, device=GPU_TYPE)
             view = torch.as_strided(full, size, full.stride())
             return view
 
@@ -870,7 +870,7 @@ class PaddingTest(TestCaseBase):
 
         output_shape = (shape[0] * num_inputs, shape[1])
         output_stride = input_tensors[0].stride()
-        output_line = f"buf12 = empty_strided({output_shape}, {output_stride}, device='{GPU_TYPE}', dtype=torch.float32)"
+        output_line = f"buf12 = empty_strided_{GPU_TYPE}({output_shape}, {output_stride}, torch.float32)"
         self.assertTrue(output_line in code[0])
 
     @requires_gpu()
