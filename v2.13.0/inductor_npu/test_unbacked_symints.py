@@ -50,6 +50,16 @@ def _retarget_dynamo_for_patched_torch_tensor() -> None:
         rule_map[torch.tensor] = rule_map[original]
 
 
+def _flash_attention(q, k, v):
+    if q.device.type == "npu":
+        # Declare the test inputs' sequence length range before SDPA checks it.
+        torch._check(q.size(-2) > 1)
+        return torch.ops.aten.scaled_dot_product_attention.default(q, k, v)
+    return torch.ops.aten._scaled_dot_product_flash_attention.default(
+        q, k, v, dropout_p=0.0, is_causal=False, scale=None
+    )
+
+
 class TestUnbackedSymints(InductorTestCase):
     @skipGPUIf(not HAS_GPU, "requires gpu and triton")
     @dynamo_config.patch({"capture_dynamic_output_shape_ops": True})
@@ -568,10 +578,7 @@ class TestUnbackedSymints(InductorTestCase):
             k = torch.randn(B, H, seq_len, d_h, device=device, dtype=torch.float16)
             v = torch.randn(B, H, seq_len, d_h, device=device, dtype=torch.float16)
 
-            result = torch.ops.aten._scaled_dot_product_flash_attention.default(
-                q, k, v, dropout_p=0.0, is_causal=False, scale=None
-            )
-            return result
+            return _flash_attention(q, k, v)
 
         x = torch.tensor([1.0, 0.0, 1.0, 0.0], device=device)
         torch.compile(fn, fullgraph=True)(x)
@@ -597,10 +604,7 @@ class TestUnbackedSymints(InductorTestCase):
             q = torch.as_strided(q, size=(B, H, seq_len, d_h), stride=strides)
             k = torch.as_strided(k, size=(B, H, seq_len, d_h), stride=strides)
             v = torch.as_strided(v, size=(B, H, seq_len, d_h), stride=strides)
-            result = torch.ops.aten._scaled_dot_product_flash_attention.default(
-                q, k, v, dropout_p=0.0, is_causal=False, scale=None
-            )
-            return result
+            return _flash_attention(q, k, v)
 
         x = torch.tensor([1.0, 0.0] * 8, device=device)
         y = torch.tensor([1.0, 0.0], device=device)
