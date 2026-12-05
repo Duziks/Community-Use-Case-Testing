@@ -1361,6 +1361,7 @@ _THREE_WAY_PRECISION_OPS = {
     "min.binary",
     "max.binary",
     "masked.norm",
+    "nn.functional.threshold",
 }
 
 _AUTOTUNE_POINTWISE_OPS = {
