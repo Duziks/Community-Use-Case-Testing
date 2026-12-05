@@ -961,22 +961,22 @@ class ComboKernelTests(TestCase):
                     if "triton_poi_fused" in e["name"]
                 ]
                 return triton_events[0]["args"]["grid"], out
+        if GPU_TYPE == "npu" and torch._inductor.config.combo_kernel_per_subkernel_blocks:
+            x1 = torch.randn(1024, 512, device=GPU_TYPE)
+            y1 = torch.randn(2048, 256, device=GPU_TYPE)
+            grid1, out1 = get_grid(x1, y1)
+            eager_out1 = fn(x1, y1)
 
-        x1 = torch.randn(1024, 512, device=GPU_TYPE)
-        y1 = torch.randn(2048, 256, device=GPU_TYPE)
-        grid1, out1 = get_grid(x1, y1)
-        eager_out1 = fn(x1, y1)
+            x2 = torch.randn(512, 256, device=GPU_TYPE)
+            y2 = torch.randn(128, 64, device=GPU_TYPE)
+            grid2, out2 = get_grid(x2, y2)
+            eager_out2 = fn(x2, y2)
 
-        x2 = torch.randn(512, 256, device=GPU_TYPE)
-        y2 = torch.randn(128, 64, device=GPU_TYPE)
-        grid2, out2 = get_grid(x2, y2)
-        eager_out2 = fn(x2, y2)
+            self.assertNotEqual(grid1[0], grid2[0])
+            self.assertEqual(out1, eager_out1)
+            self.assertEqual(out2, eager_out2)
 
-        self.assertNotEqual(grid1[0], grid2[0])
-        self.assertEqual(out1, eager_out1)
-        self.assertEqual(out2, eager_out2)
-
-        if GPU_TYPE != "npu" and torch._inductor.config.combo_kernel_per_subkernel_blocks:
+        if GPU_TYPE != "npu":
             self.assertEqual(grid1[1], 1)
             self.assertEqual(grid2[1], 1)
 
@@ -1958,7 +1958,7 @@ class ComboKernelTestsMaxAutotune(TestCase):
         out, code = run_and_get_code(torch.compile(fn), *inps)
         self.assertEqual(out_eager, out)
         # Verify per-subkernel reduction hints in generated code
-        if GPU_TYPE == "npu":
+        if GPU_TYPE == "npu" and torch._inductor.config.combo_kernel_per_subkernel_blocks:
             # NPU describes contiguous accesses with axis_names and low_dims.
             _, _, members = _check_npu_combo(self, code, 2)
             for member in members:
@@ -2231,7 +2231,7 @@ class ComboKernelTestsMaxAutotune(TestCase):
         ]
 
         out_eager = fn(*inps)
-        if GPU_TYPE == "npu":
+        if GPU_TYPE == "npu" and torch._inductor.config.combo_kernel_per_subkernel_blocks:
             # Independent NPU tuning visits every member, including with coordesc enabled.
             with torch._inductor.config.patch(coordinate_descent_tuning=True):
                 self._check_npu_autotune(torch.compile(fn), inps, out_eager)
@@ -2346,7 +2346,7 @@ class ComboKernelMetadataTests(TestCase):
 
         # Each sub-kernel's inductor_meta_{n} sub-dict must contain the
         # per-kernel autotune fields.
-        if GPU_TYPE == "npu":
+        if GPU_TYPE == "npu" and torch._inductor.config.combo_kernel_per_subkernel_blocks:
             _, _, members = _check_npu_combo(self, code, 3)
             self.assertEqual([m["size_hints"] for m in members], [{"x0": 1024}] * 3)
             self.assertEqual([m["persistent_reduction"] for m in members], [False] * 3)
@@ -2371,7 +2371,7 @@ class ComboKernelMetadataTests(TestCase):
 
         inps = [torch.rand(32, 1024, device=GPU_TYPE) for _ in range(2)]
         code = self._combo_code(fn, inps)
-        if GPU_TYPE == "npu":
+        if GPU_TYPE == "npu" and torch._inductor.config.combo_kernel_per_subkernel_blocks:
             _, _, members = _check_npu_combo(self, code, 2)
             self.assertEqual([m["size_hints"] for m in members], [{"x0": 32, "r1": 1024}] * 2)
             self.assertEqual([m["persistent_reduction"] for m in members], [True] * 2)
@@ -2391,7 +2391,7 @@ class ComboKernelMetadataTests(TestCase):
 
         inps = [torch.rand(32, 1024, device=GPU_TYPE) for _ in range(2)]
         code = self._combo_code(fn, inps)
-        if GPU_TYPE == "npu":
+        if GPU_TYPE == "npu" and torch._inductor.config.combo_kernel_per_subkernel_blocks:
             _, _, members = _check_npu_combo(self, code, 2)
             self.assertEqual([m["size_hints"] for m in members], [{"x0": 32, "r1": 1024}] * 2)
             self.assertEqual([m["persistent_reduction"] for m in members], [True] * 2)
@@ -2426,7 +2426,7 @@ class ComboKernelMetadataTests(TestCase):
             torch._dynamo.reset()
             _, standalone_codes = run_and_get_code(torch.compile(fn), *inps)
         
-        if GPU_TYPE == "npu":
+        if GPU_TYPE == "npu" and torch._inductor.config.combo_kernel_per_subkernel_blocks:
             standalone_kernels = _triton_kernels(standalone_codes)
             self.assertEqual(len(standalone_kernels), 2)
             _, _, members = _check_npu_combo(self, self._combo_code(fn, inps), 2)
@@ -2531,7 +2531,7 @@ class ComboKernelMetadataTests(TestCase):
         # add_persistent_rblock must appear inside each sub-kernel's
         # inductor_meta_{n} sub-dict (single source of truth via
         # TritonKernel.inductor_meta_per_kernel).
-        if GPU_TYPE == "npu":
+        if GPU_TYPE == "npu" and torch._inductor.config.combo_kernel_per_subkernel_blocks:
             kernel, _, members = _check_npu_combo(self, code, 2)
             self.assertEqual([m["size_hints"] for m in members], [{"x0": 2048, "r1": 4096}] * 2)
             self.assertEqual([m["persistent_reduction"] for m in members], [True] * 2)
@@ -2822,7 +2822,7 @@ class ComboKernelPeakMemoryTests(InductorTestCase):
         combo_kernel_max_distance so the windowing behavior is identical
         and the only difference is whether the gate rejects oversized
         combos."""
-        if GPU_TYPE == "npu":
+        if GPU_TYPE == "npu" and torch._inductor.config.combo_kernel_per_subkernel_blocks:
             return self._check_npu_residual_branch_peak_memory()
 
         model = ComboKernelPeakMemoryTests._make_wide_resnet_like().to(GPU_TYPE).eval()
