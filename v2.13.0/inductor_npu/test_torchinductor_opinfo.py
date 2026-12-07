@@ -708,6 +708,13 @@ inductor_override_kwargs["cuda"] = {
 
 # [NPU-CHANGE] npu 复用 cuda 的精度/上下文覆盖
 inductor_override_kwargs["npu"] = dict(inductor_override_kwargs["cuda"])
+inductor_override_kwargs["npu"].update({
+    ("masked.var", f16): {"atol": 4e-5, "rtol": 2e-2},
+    ("nn.functional.multilabel_soft_margin_loss", f16): {
+        "atol": 4e-3,
+        "rtol": 1.3e-3
+    }
+})
 
 inductor_override_kwargs["xpu"] = {
     # the return value of empty is undefined
@@ -1351,10 +1358,8 @@ _THREE_WAY_PRECISION_OPS = {
     "var_mean.unbiased",
     "std_mean.unbiased",
     "nn.functional.upsample_nearest",
-    "masked.var",
     "masked.logaddexp",
     "linalg.vecdot",
-    "nn.functional.multilabel_soft_margin_loss",
     "nn.functional.unfold",
     "minimum",
     "maximum",
