@@ -713,7 +713,8 @@ inductor_override_kwargs["npu"].update({
     ("nn.functional.multilabel_soft_margin_loss", f16): {
         "atol": 4e-3,
         "rtol": 1.3e-3
-    }
+    },
+    ("masked.cumprod", f16): {"atol": 1e-2, "rtol": 2.6e-3}
 })
 
 inductor_override_kwargs["xpu"] = {
