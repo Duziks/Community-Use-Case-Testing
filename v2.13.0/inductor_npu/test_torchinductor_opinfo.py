@@ -1362,6 +1362,7 @@ _THREE_WAY_PRECISION_OPS = {
     "max.binary",
     "masked.norm",
     "nn.functional.threshold",
+    "nn.functional.hinge_embedding_loss",
 }
 
 _AUTOTUNE_POINTWISE_OPS = {
