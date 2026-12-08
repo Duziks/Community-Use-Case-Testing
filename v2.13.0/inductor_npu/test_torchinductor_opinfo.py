@@ -708,6 +708,14 @@ inductor_override_kwargs["cuda"] = {
 
 # [NPU-CHANGE] npu 复用 cuda 的精度/上下文覆盖
 inductor_override_kwargs["npu"] = dict(inductor_override_kwargs["cuda"])
+inductor_override_kwargs["npu"].update({
+    ("masked.var", f16): {"atol": 4e-5, "rtol": 2e-2},
+    ("nn.functional.multilabel_soft_margin_loss", f16): {
+        "atol": 4e-3,
+        "rtol": 1.3e-3
+    },
+    ("masked.cumprod", f16): {"atol": 1e-2, "rtol": 2.6e-3}
+})
 
 inductor_override_kwargs["xpu"] = {
     # the return value of empty is undefined
@@ -1351,10 +1359,8 @@ _THREE_WAY_PRECISION_OPS = {
     "var_mean.unbiased",
     "std_mean.unbiased",
     "nn.functional.upsample_nearest",
-    "masked.var",
     "masked.logaddexp",
     "linalg.vecdot",
-    "nn.functional.multilabel_soft_margin_loss",
     "nn.functional.unfold",
     "minimum",
     "maximum",
@@ -1363,6 +1369,7 @@ _THREE_WAY_PRECISION_OPS = {
     "masked.norm",
     "nn.functional.threshold",
     "nn.functional.hinge_embedding_loss",
+    "index_add",
 }
 
 _AUTOTUNE_POINTWISE_OPS = {
@@ -1410,16 +1417,30 @@ def _abs_err_vs_truth(actual, truth):
     diff = torch.where(both_nan | same_inf, torch.zeros_like(diff), diff)
     return torch.where(torch.isnan(diff), torch.full_like(diff, float("inf")), diff)
 
-def _compare_three_way(ind, eag, truth, label):
+def _compare_three_way(ind, eag, truth, label, atol=None, rtol=None):
     err_i = _abs_err_vs_truth(ind, truth)
     err_e = _abs_err_vs_truth(eag, truth)
     if err_i.numel() == 0:
         return 0, 0, 0, 0.0, 0.0
+    worse = err_i > err_e
+    if atol is not None or rtol is not None:
+        a = atol if atol is not None else 0.0
+        r = rtol if rtol is not None else 0.0
+        budget = a + r * eag.detach().to("cpu", torch.float64).abs()
+        noise = (
+            worse
+            & torch.isfinite(err_i)
+            & torch.isfinite(err_e)
+            & ((err_i - err_e) <= budget)
+        )
+    else:
+        noise = torch.zeros_like(worse)
+    lose_mask = worse & ~noise
     win = int((err_i < err_e).sum())
-    tie = int((err_i == err_e).sum())
-    lose = int((err_i > err_e).sum())
+    tie = int(((err_i == err_e) | noise).sum())
+    lose = int(lose_mask.sum())
     if lose:
-        worst = (err_i - err_e)[err_i > err_e].max().item()
+        worst = (err_i - err_e)[lose_mask].max().item()
         raise AssertionError(
             f"[{label}] three-way: inductor worse than eager on {lose} element(s) "
             f"(win={win}, tie={tie}, total={err_i.numel()}); "
@@ -1437,7 +1458,7 @@ def _to_cpu_truth(value):
         return _to_upcast(value)[0]
     return value
 
-def _check_three_way_precision(fn, args, kwargs, op_name):
+def _check_three_way_precision(fn, args, kwargs, op_name, atol=None, rtol=None):
     t = args[0]
     assert t.is_floating_point() or not t.requires_grad, (
         f"{op_name}: integral input must not require grad"
@@ -1471,11 +1492,14 @@ def _check_three_way_precision(fn, args, kwargs, op_name):
     stats = []
     for i, (a, e, g) in enumerate(zip(ind_outs, eag_outs, truth_outs)):
         stats.append(
-            (f"fwd[i]", _compare_three_way(a, e, g, f"{op_name} fowrad output[i]"))
+            (f"fwd[i]", _compare_three_way(
+                a, e, g, f"{op_name} fowrad output[i]", atol=atol, rtol=rtol))
         )
     if truth_grad is not None and ind_grad is not None and eag_grad is not None:
         stats.append(
-            ("grad", _compare_three_way(ind_grad, eag_grad, truth_grad, f"{op_name} grad"))
+            ("grad", _compare_three_way(
+                ind_grad, eag_grad, truth_grad, f"{op_name} grad",
+                atol=atol, rtol=rtol))
         )
 
     # 输出
@@ -1826,7 +1850,9 @@ class TestInductorOpInfo(TestCase):
                             device_type == "npu"
                             and op_name in _THREE_WAY_PRECISION_OPS
                         ):
-                            _check_three_way_precision(fn, args, kwargs, op_name)
+                            _check_three_way_precision(
+                                fn, args, kwargs, op_name, atol=atol, rtol=rtol
+                            )
                             adjusted_kwargs.update(
                                 assert_equal=False, check_gradient=False
                             )

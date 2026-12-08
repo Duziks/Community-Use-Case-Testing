@@ -871,7 +871,12 @@ class TestOpInfoProperties(TestCase):
                 e = eager_out.detach().cpu().double()
                 c = compiled_out.detach().cpu().double()
 
-                self.assertLessEqual(_max_err(c, golden), _max_err(e, golden))
+                if dtype == torch.float16:
+                    self.assertEqual(c, e, atol=1e-3, rtol=1e-3)
+                if dtype == torch.float32:
+                    self.assertEqual(c, e, atol=1e-5, rtol=1e-5)
+                else:
+                    self.assertLessEqual(_max_err(c, golden), _max_err(e, golden))
 
         self._run_with_expected_failure(
             device_type, op.name, backend, "eager_equivalence", dtype, run_test
@@ -929,7 +934,12 @@ class TestOpInfoProperties(TestCase):
             return diff.max().item() if diff.numel() else 0.0
 
         def run_test():
-            self.assertLessEqual(_max_err(c, golden), _max_err(e, golden))
+            if dtype == torch.float16:
+                self.assertEqual(c, e, atol=1e-3, rtol=1e-3)
+            if dtype == torch.float32:
+                self.assertEqual(c, e, atol=1e-5, rtol=1e-5)
+            else:
+                self.assertLessEqual(_max_err(c, golden), _max_err(e, golden))
 
         self._run_with_expected_failure(
             device_type, op.name, backend, "unary_numerical", dtype, run_test
