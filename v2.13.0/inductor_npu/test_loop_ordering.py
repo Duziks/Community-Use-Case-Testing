@@ -1058,7 +1058,7 @@ class LoopOrderingTest(TestCase):
         sin = torch.randn(1, 1, S, D // 2, device=GPU_TYPE)
 
         self.do_acc_test(f, q, norm_weight, cos, sin)
-        self.assertEqual(metrics.generated_kernel_count, 2)
+        self.assertEqual(metrics.generated_kernel_count, 1)
 
 
 @inductor_config.patch(
