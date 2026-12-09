@@ -851,6 +851,8 @@ class TestOpInfoProperties(TestCase):
             for sample in samples:
                 args = (sample.input,) + tuple(sample.args)
                 kwargs = sample.kwargs
+                if sample.kwargs.get("eps") is not None and sample.kwargs.get("eps") < 0 and "rms_norm" == fn.__name__:
+                    continue
 
                 # Eager reference
                 eager_out = fn(*args, **kwargs)

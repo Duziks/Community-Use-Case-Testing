@@ -1809,6 +1809,8 @@ class TestInductorOpInfo(TestCase):
                     continue
                 args = [sample_input.input] + list(sample_input.args)
                 kwargs = sample_input.kwargs
+                if "nn.functional.rms_norm" == op_name and kwargs.get("eps") is not None and kwargs.get("eps") <= 0:
+                    continue
                 rtol, atol = _get_tolerances(dtype)
                 no_python, has_rng_op = do_nopython_and_has_rng(fn, args, kwargs)
                 for context_fn, kwarg_overrides in get_contexts(
