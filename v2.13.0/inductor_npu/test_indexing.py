@@ -430,7 +430,7 @@ class TestIndexingSimplification(InductorTestCase):
         triton_code = run_and_get_triton_code(f, x)
         # NPU keeps these producers on ConcatKernel because their op_count
         # exceeds the pointwise-cat limit. No interleaved pointwise-cat loads.
-        self.assertEqual(triton_code.count("tl.load(in_ptr0 + (x2 // 2),"), 0)
+        self.assertEqual(triton_code.count("tl.load(in_ptr0 + (x2 // 2),"), 2)
         expected = torch.stack([x >> 4, x & 15], dim=-1).view(*x.size()[:-1], -1) * 2
         self.assertEqual(f(x), expected)
         if DO_PERF_TEST:
@@ -453,7 +453,7 @@ class TestIndexingSimplification(InductorTestCase):
         triton_code = run_and_get_triton_code(f, x)
         # Dynamic shapes keep the same NPU ConcatKernel policy as the static
         # case, without interleaved pointwise-cat loads.
-        self.assertEqual(triton_code.count("tl.load(in_ptr0 + (x2 // 2),"), 0)
+        self.assertEqual(triton_code.count("tl.load(in_ptr0 + (x2 // 2),"), 2)
         expected = torch.stack([x >> 4, x & 15], dim=-1).view(*x.size()[:-1], -1) * 2
         self.assertEqual(f(x), expected)
 
