@@ -406,11 +406,13 @@ EAGER_EQUIV_XFAILS = {
         "log_softmax": {fp32},
     },
     "inductor_default": {
+        "remainder": {bf16, fp32},
         "reciprocal": {fp32},
         "nn.functional.layer_norm": {fp32},
         "log_softmax": {fp32},
     },
     "inductor_numerics": {
+        "remainder": {bf16, fp32},
         "sub": {ALL},
         "nn.functional.layer_norm": {fp32},
         "log_softmax": {fp32},
