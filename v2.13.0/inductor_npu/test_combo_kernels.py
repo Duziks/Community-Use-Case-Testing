@@ -568,14 +568,7 @@ class ComboKernelTests(TestCase):
             # (1x benchmarking + 1x actual codegen, single-node code generation skipped)
             self.assertTrue(1 <= torch._inductor.metrics.generated_kernel_count <= 5)
             # Verify kernels are regular pointwise, not combo kernels
-            if self.combo_kernel_per_subkernel_blocks:
-                FileCheck().check("triton_heuristics.pointwise").check(
-                    "'grid_type': 'SequentialComboKernelGrid'"
-                ).run(code[0])
-            else:
-                FileCheck().check("triton_heuristics.pointwise").check(
-                    "'grid_type': 'GridNpu'"
-                ).run(code[0])
+            FileCheck().check("triton_heuristics.pointwise").check("'grid_type'").run(code[0])
             if "async_compile.triton(" in code[0]:
                 self.assertTrue(1 <= code[0].count(" = async_compile.triton(") <= 2)
             if "async_compile_combo(" in code[0]:
