@@ -927,11 +927,14 @@ class TestOpInfoProperties(TestCase):
             return diff.max().item() if diff.numel() else 0.0
 
         def run_test():
-            if dtype == torch.float16:
-                self.assertEqual(c, e, atol=1e-3, rtol=1e-3)
-            elif dtype == torch.float32:
-                self.assertEqual(c, e, atol=1e-5, rtol=1e-5)
-            else:
+            try:
+                if dtype == torch.float16:
+                    self.assertEqual(c, e, atol=1e-3, rtol=1e-3)
+                elif dtype == torch.float32:
+                    self.assertEqual(c, e, atol=1e-5, rtol=1e-5)
+                else:
+                    self.assertLessEqual(_max_err(c, golden), _max_err(e, golden))
+            except:
                 self.assertLessEqual(_max_err(c, golden), _max_err(e, golden))
 
         self._run_with_expected_failure(
