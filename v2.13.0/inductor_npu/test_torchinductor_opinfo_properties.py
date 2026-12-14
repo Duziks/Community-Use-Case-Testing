@@ -403,19 +403,12 @@ fp32, fp16, bf16, ALL = torch.float32, torch.float16, torch.bfloat16, None
 
 EAGER_EQUIV_XFAILS = {
     "aot_eager_decomp_partition": {
-        "log_softmax": {fp32},
     },
     "inductor_default": {
         "remainder": {bf16, fp32},
-        "reciprocal": {fp32},
-        "nn.functional.layer_norm": {fp32},
-        "log_softmax": {fp32},
     },
     "inductor_numerics": {
         "remainder": {bf16, fp32},
-        "sub": {ALL},
-        "nn.functional.layer_norm": {fp32},
-        "log_softmax": {fp32},
     },
 }
 
@@ -435,11 +428,7 @@ BATCH_INVARIANCE_XFAILS = {
 
 UNARY_NUMERICAL_XFAILS = {
     "inductor_default": {
-        "exp2": {fp32},
-        "reciprocal": {fp32},
-        "sin": {fp32},
         "tan": {bf16, fp32},
-        "tanh": {fp32},
     },
     "inductor_numerics": {},
 }
