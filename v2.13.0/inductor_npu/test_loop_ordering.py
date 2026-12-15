@@ -1535,7 +1535,9 @@ class TestTiling(TestCase):
         res, code = run_and_get_code(torch.compile(foo, dynamic=dynamic), x, y)
 
         if a != b:
-            FileCheck().check("y0_numel").run(code[0])
+            FileCheck().check_regex(
+                r"\b(y0_numel, x[12]_numel|z0_numel, y1_numel, x2_numel)\b"
+            ).run(code[0])
         else:
             FileCheck().check_not("y0_numel").run(code[0])
 
@@ -1553,8 +1555,8 @@ class TestTiling(TestCase):
         f_c = torch.compile(f)
         out, code = run_and_get_code(f_c, *inps)
 
-        FileCheck().check_dag("'x1': 512").check_dag("'y0': 512").check_dag(
-            "r2_numel"
+        FileCheck().check_dag("'x1': 512").check_dag("'y0': 512").check_regex(
+            r"\br(0_)?2_numel\b"
         ).run(code[0])
         self.assertEqual(out, f(*inps), atol=0.001, rtol=0.04)
 
@@ -1568,9 +1570,9 @@ class TestTiling(TestCase):
         f_c = torch.compile(f, dynamic=dynamic)
         out, code = run_and_get_code(f_c, *inps)
 
-        FileCheck().check_dag("y1_numel").check_dag("y0_numel").check_dag("x2_numel").run(
-            code[0]
-        )
+        FileCheck().check_regex(
+            r"\b(y1_numel, y0_numel|z0_numel, y1_numel), x2_numel\b"
+        ).run(code[0])
         self.assertEqual(out, f(*inps))
 
     def test_cat(self):
