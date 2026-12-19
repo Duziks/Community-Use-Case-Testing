@@ -34,6 +34,7 @@ inductor_config.compile_threads = 1
 
 import math
 import os
+import re
 
 import torch._inductor.config as inductor_config
 import torch.nn.functional as F
@@ -113,7 +114,9 @@ class TestOnlineSoftmax(TestCase):
         with inductor_config.patch(online_softmax=False):
             wrapper_code = self.get_softmax_wrapper()
 
-        self.assertEqual(wrapper_code.count("for loop_r1 in"), 3)
+        # All three passes must traverse the same reduction axis, named r1 or r0_1.
+        loops = re.findall(r"^[ \t]*for (loop_r\d+(?:_\d+)?) in range\(", wrapper_code, re.MULTILINE)
+        self.assertIn(loops, (["loop_r1"] * 3, ["loop_r0_1"] * 3))
 
     @parametrize("V", [2048, 50304])
     @parametrize("use_log_softmax", [False, True])
