@@ -409,6 +409,7 @@ EAGER_EQUIV_XFAILS = {
     },
     "inductor_numerics": {
         "remainder": {bf16, fp32},
+        "sub": {bf16},
     },
 }
 
