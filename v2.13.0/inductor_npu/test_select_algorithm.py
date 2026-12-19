@@ -1165,7 +1165,8 @@ class TestTemplateRender(TestCase):
         """
         hook_identifier = "# CUSTOM_HOOK"
 
-        class ExtensionTritonTemplateKernel(TritonTemplateKernel):
+        from torch_npu._inductor.select_algorithm import NPUTritonTemplateKernel 
+        class ExtensionTritonTemplateKernel(NPUTritonTemplateKernel):
             def __init__(self, *args, **kwargs):
                 super().__init__(*args, **kwargs)
                 self._register_extra_template_env_fns(
@@ -1185,7 +1186,8 @@ class TestTemplateRender(TestCase):
             def inductor_meta_common(self):
                 return super().inductor_meta_common()
 
-        class ExtensionTritonTemplate(TritonTemplate):
+        from torch_npu._inductor.select_algorithm import NPUTritonTemplate 
+        class ExtensionTritonTemplate(NPUTritonTemplate):
             kernel_type = ExtensionTritonTemplateKernel
 
         add_template = ExtensionTritonTemplate(
