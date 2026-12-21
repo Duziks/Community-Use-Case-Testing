@@ -42,6 +42,8 @@ from torch._inductor.utils import run_and_get_code
 from torch.testing._internal.common_utils import skipIfXpu, TEST_WITH_ROCM
 from torch.testing._internal.inductor_utils import GPU_TYPE, HAS_GPU_AND_TRITON
 from torch.testing._internal.triton_utils import requires_gpu_and_triton
+if hasattr(torch, "npu") and torch.npu.is_available():
+    requires_gpu_and_triton = lambda fn: fn
 
 
 # set so that metrics appear

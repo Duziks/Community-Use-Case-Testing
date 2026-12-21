@@ -20,6 +20,9 @@ from torch._dynamo.utils import counters
 from torch._inductor import config
 from torch._inductor.test_case import run_tests, TestCase
 from torch.testing._internal.inductor_utils import GPU_TYPE, requires_gpu
+if hasattr(torch, "npu") and torch.npu.is_available():
+    def requires_gpu(fn=None):
+        return (lambda f: f) if fn is None else fn
 
 
 try:

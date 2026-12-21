@@ -32,6 +32,8 @@ from torch._inductor.utils import run_and_get_code
 from torch._subclasses.fake_tensor import is_fake
 from torch.testing import FileCheck
 from torch.testing._internal.common_cuda import SM100OrLater, SM120OrLater, TEST_CUDA
+if hasattr(torch, "npu") and torch.npu.is_available():
+    TEST_CUDA = True
 from torch.testing._internal.common_device_type import instantiate_device_type_tests
 from torch.testing._internal.common_quantized import _f32_to_floatx_unpacked, pack_uint4
 from torch.testing._internal.common_utils import (

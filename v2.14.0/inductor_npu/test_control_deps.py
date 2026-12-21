@@ -27,6 +27,10 @@ from torch.testing._internal.inductor_utils import (
 
 
 requires_cuda_triton = unittest.skipUnless(HAS_CUDA_AND_TRITON, "requires CUDA")
+if hasattr(torch, "npu") and torch.npu.is_available():
+    def requires_gpu(fn=None):
+        return (lambda f: f) if fn is None else fn
+    requires_cuda_triton = lambda fn: fn
 
 
 class TestControlDeps(InductorTestCase):

@@ -128,6 +128,9 @@ from torch.testing._internal.common_utils import (
     xfailIfROCm,
 )
 from torch.testing._internal.inductor_utils import HAS_GPU, IS_BIG_GPU
+if torch.npu.is_available():
+    TEST_CUDA = True
+    HAS_GPU = HAS_GPU or (torch.npu.is_available() and _dynamo.has_triton())
 
 
 if TEST_WITH_ROCM:
@@ -2431,7 +2434,7 @@ class CudaReproTests(TestCase):
         }
     )
     def test_persistent_reduction_selection_uses_tiling_scores(self):
-        if device_type != "cuda":
+        if device_type not in ("cuda", "npu"):
             raise unittest.SkipTest("requires CUDA")
 
         def fn(x):
@@ -2469,7 +2472,7 @@ class CudaReproTests(TestCase):
     def test_persistent_reduction_cse_reindexed_epilogue(
         self, use_block_ptr, dynamic_batch
     ):
-        if device_type != "cuda":
+        if device_type not in ("cuda", "npu"):
             raise unittest.SkipTest("requires CUDA")
 
         out_dtype = torch.float16

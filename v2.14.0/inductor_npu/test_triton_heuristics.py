@@ -577,7 +577,7 @@ _PLUGIN_FACTORY_PATH = (
 
 class TestCachingAutotunerPrecompileDriverSetup(TestCase):
     @skipIfRocm
-    @skipUnless(HAS_GPU_AND_TRITON, "requires gpu and triton")
+    @skipUnless(HAS_NPU_AND_TRITON, "requires gpu and triton")
     def test_warm_cache_only_precompile_skips_driver_setup_in_context(self):
         from torch._inductor.runtime import triton_helpers
 

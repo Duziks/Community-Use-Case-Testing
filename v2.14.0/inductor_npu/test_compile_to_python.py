@@ -6,6 +6,7 @@ _dynamo.use_jit_script = True
 torch.cuda.get_device_capability = lambda :(10, 0)
 import torch_npu.testing
 import torch_npu._inductor
+_dynamo.patch_has_triton()
 
 # Owner(s): ["module: inductor"]
 import ast
@@ -24,6 +25,9 @@ from torch.nn.utils import stateless
 from torch.testing._internal.common_utils import run_tests, TestCase
 from torch.testing._internal.inductor_utils import IS_BIG_GPU
 from torch.testing._internal.triton_utils import requires_cuda_and_triton
+if hasattr(torch, "npu") and torch.npu.is_available():
+    IS_BIG_GPU = True
+    requires_cuda_and_triton = lambda fn: fn
 
 
 def _capture(m, x, tracing_mode="fake"):

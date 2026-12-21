@@ -21,6 +21,8 @@ from torch._inductor.fx_passes.reduced_atomic_contention import _compute_num_par
 from torch._inductor.runtime.benchmarking import benchmarker
 from torch._inductor.test_case import TestCase
 from torch.testing._internal.inductor_utils import GPU_TYPE, HAS_GPU
+if hasattr(torch, "npu") and torch.npu.is_available():
+    HAS_GPU = True
 
 
 # set so that metrics appear

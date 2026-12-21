@@ -42,6 +42,8 @@ from torch.testing._internal.inductor_utils import (
     HAS_GPU_AND_TRITON,
     IS_BIG_GPU,
 )
+if hasattr(torch, "npu") and torch.npu.is_available():
+    HAS_GPU_AND_TRITON = True
 
 
 REPO_ROOT = pathlib.Path(__file__).resolve().parent.parent.parent
