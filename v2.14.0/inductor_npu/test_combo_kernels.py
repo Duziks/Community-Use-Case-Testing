@@ -48,6 +48,9 @@ from torch.testing._internal.triton_utils import (
     requires_cuda_and_triton,
     requires_gpu_and_triton,
 )
+if hasattr(torch, "npu") and torch.npu.is_available():
+    requires_cuda_and_triton = lambda fn: fn
+    requires_gpu_and_triton = lambda fn: fn
 
 
 aten = torch.ops.aten

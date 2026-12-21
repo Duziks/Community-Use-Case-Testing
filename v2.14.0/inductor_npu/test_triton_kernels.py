@@ -72,6 +72,9 @@ from torch.utils._triton import (
     has_triton_package,
     has_triton_tensor_descriptor_host_tma,
 )
+if hasattr(torch, "npu") and torch.npu.is_available():
+    requires_gpu = lambda fn: fn
+    requires_cuda_and_triton = lambda fn: fn
 
 
 @contextlib.contextmanager
@@ -4795,7 +4798,7 @@ class MutationTests(torch._inductor.test_case.TestCase):
         self.assertListEqual(write_names, ["out_ptr"])
 
     @unittest.skipUnless(
-        HAS_GPU or (HAS_CPU and TRITON_HAS_CPU),
+        HAS_GPU or (hasattr(torch, "npu") and torch.npu.is_available()) or (HAS_CPU and TRITON_HAS_CPU),
         "requires gpu or triton cpu",
     )
     def test_custom_tma_descriptor_ops_keep_triton_launcher(self):

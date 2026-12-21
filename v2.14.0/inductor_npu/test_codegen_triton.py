@@ -6,6 +6,7 @@ _dynamo.use_jit_script = True
 torch.cuda.get_device_capability = lambda :(10, 0)
 import torch_npu.testing
 import torch_npu._inductor
+_dynamo.patch_has_triton()
 
 # Owner(s): ["module: inductor"]
 import ast
@@ -51,6 +52,8 @@ from torch.testing._internal.inductor_utils import (
     HAS_GPU,
     HAS_GPU_AND_TRITON,
 )
+if hasattr(torch, "npu") and torch.npu.is_available():
+    HAS_GPU_AND_TRITON = True
 from torch.utils._sympy.functions import FloorDiv, TruncToFloat, TruncToInt
 from torch.utils._sympy.value_ranges import ValueRanges
 from torch.utils._triton import has_triton_package

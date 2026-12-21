@@ -49,6 +49,8 @@ from torch.testing._internal.inductor_utils import GPU_TYPE, HAS_XPU_AND_TRITON
 from torch.testing._internal.triton_utils import requires_gpu_and_triton
 
 IS_NPU = hasattr(torch, "npu") and torch.npu.is_available()
+if IS_NPU:
+    requires_gpu_and_triton = lambda fn: fn
 
 
 if HAS_XPU_AND_TRITON:

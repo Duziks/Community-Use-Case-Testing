@@ -6,6 +6,7 @@ _dynamo.use_jit_script = True
 torch.cuda.get_device_capability = lambda :(10, 0)
 import torch_npu.testing
 import torch_npu._inductor
+_dynamo.patch_has_triton()
 
 # Owner(s): ["module: inductor"]
 
@@ -81,6 +82,10 @@ from torch.testing._internal.inductor_utils import (
     has_triton,
 )
 from torch.testing._internal.triton_utils import requires_gpu, requires_gpu_and_triton
+if hasattr(torch, "npu") and torch.npu.is_available():
+    def requires_gpu(fn=None):
+        return (lambda f: f) if fn is None else fn
+    requires_gpu_and_triton = lambda fn: fn
 
 
 def get_inputs(optim):

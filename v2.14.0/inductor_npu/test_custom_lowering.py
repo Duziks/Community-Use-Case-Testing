@@ -26,6 +26,9 @@ from torch.testing._internal.inductor_utils import (
     requires_gpu,
 )
 import torch_npu._inductor
+if hasattr(torch, "npu") and torch.npu.is_available():
+    def requires_gpu(fn=None):
+        return (lambda f: f) if fn is None else fn
 
 # These tests check issues for lowerings that aren't in the main pytorch repo
 class TestCustomLowering(InductorTestCase):

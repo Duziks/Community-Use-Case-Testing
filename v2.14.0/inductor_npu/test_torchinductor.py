@@ -19336,7 +19336,7 @@ def forward(self, arg0_1: "Sym(s77)", arg1_1: "Sym(s27)", arg2_1: "Sym(s53)", ar
         self.assertIn("tl.fma", code, "Expected FMA to be used in generated code")
 
     @xfail_if_triton_cpu
-    @requires_cuda_and_triton
+    @requires_cuda_and_triton_or_npu
     def test_addcdiv_fma_bitwise_equal(self):
         """Compiled addcdiv matches eager bitwise for both value==1 and value!=1 branches."""
         s = torch.randn(64, 64, device=GPU_TYPE)
@@ -19352,7 +19352,7 @@ def forward(self, arg0_1: "Sym(s77)", arg1_1: "Sym(s27)", arg2_1: "Sym(s53)", ar
             self.assertEqual(fn(s, t1, t2), torch.addcdiv(s, t1, t2, value=value))
 
     @xfail_if_triton_cpu
-    @requires_cuda_and_triton
+    @requires_cuda_and_triton_or_npu
     def test_addcdiv_fma_uses_fma_and_div_rn(self):
         """Test that addcdiv re-fusion emits tl.fma and triton.language.div_rn."""
         from torch._dynamo.utils import counters
