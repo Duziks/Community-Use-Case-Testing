@@ -7530,6 +7530,10 @@ class AOTInductorTestsTemplate:
         runner.free_inactive_constant_buffer()
 
     def test_create_with_external_constants(self):
+        if self.device == "npu" and not hasattr(
+            getattr(torch._C._aoti, "AOTIModelContainerRunnerNpu", None), "did_call_load_constants"
+        ):
+            self.skipTest("NPU runner lacks external-weights constructor and did_call_load_constants")
         # AOTInductorModelContainerCreateWithExternalConstants: a runner
         # built from caller-supplied weights must use those weights at
         # inference time, not the constants baked into the .so.

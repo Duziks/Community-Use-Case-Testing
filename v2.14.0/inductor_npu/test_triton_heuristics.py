@@ -7,6 +7,7 @@ from torch_npu._inductor.runtime.triton_heuristics import NPUCachingAutotuner
 # Owner(s): ["module: inductor"]
 
 import functools
+import importlib.util
 import os
 import sys
 import tempfile
@@ -237,6 +238,14 @@ class TestTritonHeuristics(TestCase):
 
     @staticmethod
     def _run_single_dsr_reduction_cached_autotune(configs, fake_cache):
+        module_name = "torch._inductor.runtime._community_triton_heuristics_test"
+        specification = importlib.util.spec_from_file_location(
+            module_name, torch._inductor.runtime.triton_heuristics.__file__
+        )
+        community_heuristics = importlib.util.module_from_spec(specification)
+        with patch.dict(sys.modules, {module_name: community_heuristics}):
+            specification.loader.exec_module(community_heuristics)
+
         def triton_fn(XBLOCK: tl.constexpr, R0_BLOCK: tl.constexpr):
             pass
 
@@ -256,7 +265,7 @@ class TestTritonHeuristics(TestCase):
             "torch._inductor.runtime.triton_heuristics.AutotuneCache.create",
             return_value=fake_cache,
         ) as create:
-            autotuner = cached_autotune(
+            autotuner = community_heuristics.cached_autotune(
                 {"x": 4096, "r0_": 4096},
                 configs,
                 triton_meta={

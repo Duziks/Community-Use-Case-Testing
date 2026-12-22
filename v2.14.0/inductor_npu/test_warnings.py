@@ -28,7 +28,8 @@ TF32_ADVISORY = "TensorFloat32 tensor cores for float32 matrix multiplication av
 
 def _has_cuda_sm80() -> bool:
     return (
-        torch.cuda.is_available()
+        torch.version.cuda is not None
+        and torch.cuda.is_available()
         and torch.version.hip is None
         and torch.cuda.get_device_capability() >= (8, 0)
     )

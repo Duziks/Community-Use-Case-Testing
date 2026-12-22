@@ -39,6 +39,9 @@ from torch._inductor.test_case import run_tests, TestCase
 from torch.testing._internal.common_device_type import instantiate_device_type_tests
 from torch.testing._internal.inductor_utils import GPU_TYPE, HAS_GPU, requires_gpu
 
+GPU_TYPE = "npu"
+HAS_GPU = torch.npu.is_available()
+
 
 if HAS_GPU:
     import triton  # @manual

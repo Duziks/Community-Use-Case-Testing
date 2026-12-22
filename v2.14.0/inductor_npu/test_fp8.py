@@ -706,9 +706,10 @@ class TestFP8Lowering(TestCase):
     @onlyCUDA
     def test_scaled_mm_rejects_high_rank_scale_b(self, device):
         M = N = K = 64
-        x_fp8 = torch.ones(M, K, device=device, dtype=torch.float8_e4m3fn)
-        w_fp8 = torch.ones(N, K, device=device, dtype=torch.float8_e4m3fn)
-        scale_a = torch.ones(1, 1, 1, device=device)
+        x_fp8 = torch.ones(M, K, dtype=torch.float8_e4m3fn).to(device)
+        w_fp8 = torch.ones(N, K, dtype=torch.float8_e4m3fn).to(device)
+        on_npu = torch.device(device).type == "npu"
+        scale_a = torch.ones((1,) if on_npu else (1, 1, 1), device=device)
         scale_b = torch.ones(1, 1, 1, device=device)
 
         def fn(x_fp8, w_fp8, scale_a, scale_b):
@@ -720,9 +721,10 @@ class TestFP8Lowering(TestCase):
                 out_dtype=torch.float32,
             )
 
-        with self.assertRaisesRegex(RuntimeError, r"t\(\) expects"):
+        error = r"x2Scale.*incorrect shape dims 3D" if on_npu else r"t\(\) expects"
+        with self.assertRaisesRegex(RuntimeError, error):
             fn(x_fp8, w_fp8, scale_a, scale_b)
-        with self.assertRaisesRegex(RuntimeError, r"t\(\) expects"):
+        with self.assertRaisesRegex(RuntimeError, error):
             torch.compile(fn, fullgraph=True)(x_fp8, w_fp8, scale_a, scale_b)
 
     @unittest.skipIf(not PLATFORM_SUPPORTS_FP8, f8_msg)
@@ -1643,7 +1645,8 @@ class TestFP8Lowering(TestCase):
             mock.patch.dict(inductor_lowering.lowerings),
         ):
             lib.define("dtype_view_indexing_consumer(Tensor x) -> Tensor")
-            torch.library.impl(lib, "dtype_view_indexing_consumer", "CUDA")(
+            dispatch = "PrivateUse1" if torch.device(device).type == "npu" else "CUDA"
+            torch.library.impl(lib, "dtype_view_indexing_consumer", dispatch)(
                 lambda x: x.clone()
             )
             torch.library.impl(lib, "dtype_view_indexing_consumer", "Meta")(
@@ -1809,6 +1812,7 @@ class TestFP8Lowering(TestCase):
     @onlyCUDA
     @skipIfRocm  # ROCm MX gemm requires NO_SWIZZLE; swizzle is NVIDIA-only
     @unittest.skipIf(not PLATFORM_SUPPORTS_MX_GEMM, "Not supported on non B200")
+    @unittest.skipUnless(torch.version.cuda is not None, "requires CUDA MXFP8 SWIZZLE_32_4_4")
     def test_scaled_mm_v2_swizzle_compile(self, device):
         """Swizzled scales (MX recipes on NVIDIA require SWIZZLE_32_4_4) are
         not supported by any inductor template; the lowering must fall back

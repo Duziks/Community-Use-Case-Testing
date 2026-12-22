@@ -8603,8 +8603,11 @@ for dtype in (torch.int32, torch.int64):
 
     def test_scatter_empty_index(self):
         def fn(x):
-            m = torch.nn.AdaptiveMaxPool1d((0,), return_indices=False).eval()
-            empty_tensor = m(x)
+            if x.device.type == "npu":
+                empty_tensor = x[..., :0].contiguous()
+            else:
+                m = torch.nn.AdaptiveMaxPool1d((0,), return_indices=False).eval()
+                empty_tensor = m(x)
             result = torch.scatter(empty_tensor, -1, empty_tensor, empty_tensor)
             result = torch.nn.functional.hardswish(result, inplace=False)
             return result
