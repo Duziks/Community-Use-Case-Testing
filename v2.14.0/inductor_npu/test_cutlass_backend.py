@@ -349,6 +349,7 @@ class TestCutlassBackend(TestCase):
 
     @skipXPUIf(True, "CUDA-specific CUTLASS arch feature set")
     @parametrize("arch", ("103", "107"))
+    @unittest.skipUnless(torch.version.cuda is not None, "requires NVIDIA CUTLASS SM103/SM107 UMMA")
     def test_sm103_and_sm107_cutlass_ops_skip_int8_umma(self, arch):
         from torch.utils import _pytree as pytree
 
@@ -2456,6 +2457,7 @@ class TestCutlassBackend(TestCase):
     @skipXPUIf(not Xe2_Or_Later, "")
     @skipCUDAIf(not SM90OrLater, "need sm_90")
     @use_evt_config
+    @unittest.skipUnless(torch.version.cuda is not None, "requires NVIDIA CUTLASS EVT")
     def test_evt_scalar_constant(self):
         # Python scalar literals in the epilogue (e.g. * 0.5, - 1.0) are lowered
         # by the CUTLASS EVT frontend into immediate-constant ("imm_*") nodes.
@@ -2486,6 +2488,7 @@ class TestCutlassBackend(TestCase):
     @skipXPUIf(not Xe2_Or_Later, "")
     @skipCUDAIf(not SM90OrLater, "need sm_90")
     @use_evt_config
+    @unittest.skipUnless(torch.version.cuda is not None, "requires NVIDIA CUTLASS EVT")
     def test_evt_gelu(self):
         # gelu is decomposed by Inductor into x * 0.5 * (1 + erf(x / sqrt(2)));
         # the EVT codegen re-folds this back into the native CUTLASS GELU
@@ -2512,6 +2515,7 @@ class TestCutlassBackend(TestCase):
     @skipXPUIf(not Xe2_Or_Later, "")
     @skipCUDAIf(not SM90OrLater, "need sm_90")
     @use_evt_config
+    @unittest.skipUnless(torch.version.cuda is not None, "requires NVIDIA CUTLASS EVT")
     def test_evt_silu_fusion(self):
         """Test that SiLU activation can be fused into GEMM epilogue via EVT."""
 
@@ -2536,6 +2540,7 @@ class TestCutlassBackend(TestCase):
     @skipXPUIf(not Xe2_Or_Later, "")
     @skipCUDAIf(not SM90OrLater, "need sm_90")
     @use_evt_config
+    @unittest.skipUnless(torch.version.cuda is not None, "requires NVIDIA CUTLASS EVT")
     def test_evt_llama_mlp_pattern(self):
         """Test the Llama MLP pattern: silu(x @ gate.T) * (x @ up.T)."""
 
@@ -2561,6 +2566,7 @@ class TestCutlassBackend(TestCase):
     @skipXPUIf(not Xe2_Or_Later, "")
     @skipCUDAIf(not SM90OrLater, "need sm_90")
     @use_evt_config
+    @unittest.skipUnless(torch.version.cuda is not None, "requires NVIDIA CUTLASS EVT")
     def test_evt_aux_load_mul(self):
         """Test that multiplying GEMM output with an external buffer uses AuxLoad."""
 

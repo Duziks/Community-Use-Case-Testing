@@ -1425,6 +1425,7 @@ def forward(self, arg0_1, arg1_1, arg2_1):
 
         self.check(TestModule(), (data, offsets))
 
+    @unittest.skipIf(GPU_TYPE == "npu" and not torch._inductor.codegen.common.get_wrapper_codegen_for_device("npu", fx_wrapper=True), "NPU AOT FX wrapper is not registered")
     def test_compound_symint_graph_input(self):
         """A compound symbolic graph input binds to a single placeholder.
 
@@ -1471,6 +1472,7 @@ def forward(self, arg0_1, arg1_1, arg2_1):
             (sym,) = expr.free_symbols
             self.assertEqual(expr, 2 * sym + 1)
 
+    @unittest.skipIf(GPU_TYPE == "npu" and not torch._inductor.codegen.common.get_wrapper_codegen_for_device("npu", fx_wrapper=True), "NPU AOT FX wrapper is not registered")
     def test_nonlinear_compound_input_rejected(self):
         """A compound input the solver cannot invert fails with a clear error.
 
@@ -1494,6 +1496,7 @@ def forward(self, arg0_1, arg1_1, arg2_1):
         with self.assertRaisesRegex(InductorError, "Cannot solve input expression"):
             self.check(M(), inp, dynamic_shapes=({0: Dim.DYNAMIC}, {0: Dim.DYNAMIC}))
 
+    @unittest.skipIf(GPU_TYPE == "npu" and not torch._inductor.codegen.common.get_wrapper_codegen_for_device("npu", fx_wrapper=True), "NPU AOT FX wrapper is not registered")
     def test_underdetermined_compound_input_rejected(self):
         """A compound input holding two unknowns fails with a clear error.
 

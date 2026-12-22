@@ -1185,6 +1185,15 @@ def _make_triton_interface(*, available=True, capable=True, raise_exc=None):
 
 
 class TestHasTriton(TestCase):
+    def setUp(self):
+        super().setUp()
+        restore_has_triton = mock.patch.object(
+            triton_utils, "has_triton", transfer_to_npu.has_triton
+        )
+        restore_has_triton.start()
+        self.addCleanup(restore_has_triton.stop)
+        triton_utils.has_triton.cache_clear()
+
     def tearDown(self):
         triton_utils.has_triton.cache_clear()
         super().tearDown()

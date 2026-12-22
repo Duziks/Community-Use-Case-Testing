@@ -1336,6 +1336,8 @@ class TestUnbackedSymints(InductorTestCase):
 
     def test_stride_ordered_handles_reciprocal_in_divisibility_check(self, device):
         from torch.fx.experimental.symbolic_shapes import ShapeEnv
+        from torch.utils._sympy.functions import FloorDiv
+        from torch.utils._sympy.printers import PythonPrinter
 
         shape_env = ShapeEnv()
         seq = shape_env.create_unbacked_symint().node.expr
