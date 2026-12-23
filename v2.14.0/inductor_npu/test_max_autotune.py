@@ -16,6 +16,8 @@ import torch_npu.testing
 import torch_npu._inductor
 
 # Owner(s): ["module: inductor"]
+from torch._inductor.ir import MultiTemplateBuffer
+
 import contextlib
 import functools
 import inspect
