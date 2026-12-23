@@ -988,14 +988,26 @@ class CompiledOptimizerTests(TestCase):
             ]
             self.assertEqual(len(foreach_codes), 1)
             code = foreach_codes[0]
-            self.assertEqual(code.count("tl.load("), 2)
-            self.assertEqual(code.count("tl.store("), 1)
-            self.assertIn("foreach_arg0 = in_ptr0", code)
-            self.assertIn("foreach_arg0 = in_ptr2", code)
-            self.assertGreater(
-                code.rfind("tmp0 = tl.load(foreach_arg0"),
-                code.rfind(last_branch),
-            )
+            if GPU_TYPE == "npu":
+                # NPUComboKernel lowers the foreach to a single SequentialComboKernelGrid
+                # kernel with one branch body per input (selected by pid range) instead of
+                # upstream's shared body with foreach_argN remapping. Per-subkernel source
+                # strings embedded in async_compile_combo add a second copy of the
+                # loads/stores, so count the emitted kernel body markers instead.
+                self.assertIn("'grid_type': 'SequentialComboKernelGrid'", code)
+                self.assertEqual(code.count("tmp2 = tmp0 + tmp1"), 3)
+                self.assertEqual(code.count("tl.store(out_ptr"), 3)
+                self.assertEqual(code.count("elif pid < num_blocks_"), 2)
+                self.assertNotIn("foreach_arg0", code)
+            else:
+                self.assertEqual(code.count("tl.load("), 2)
+                self.assertEqual(code.count("tl.store("), 1)
+                self.assertIn("foreach_arg0 = in_ptr0", code)
+                self.assertIn("foreach_arg0 = in_ptr2", code)
+                self.assertGreater(
+                    code.rfind("tmp0 = tl.load(foreach_arg0"),
+                    code.rfind(last_branch),
+                )
 
     @requires_gpu_and_triton
     def test_foreach_optimizer_shared_body_correctness(self):
@@ -1024,6 +1036,13 @@ class CompiledOptimizerTests(TestCase):
         foreach_codes = [code for code in codes if "@triton_heuristics.foreach" in code]
         if torch.version.hip is not None:
             self.assertFalse(any("foreach_arg0" in code for code in foreach_codes))
+        elif GPU_TYPE == "npu":
+            # NPUComboKernel emits a shared-body combo kernel (SequentialComboKernelGrid)
+            # under @triton_heuristics.foreach, but keeps in_ptr*/out_ptr* arg names
+            # instead of upstream's foreach_argN.
+            self.assertTrue(
+                any("SequentialComboKernelGrid" in code for code in foreach_codes)
+            )
         else:
             self.assertTrue(any("foreach_arg0" in code for code in foreach_codes))
 
