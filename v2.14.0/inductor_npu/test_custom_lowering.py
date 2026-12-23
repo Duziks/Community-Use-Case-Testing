@@ -248,6 +248,10 @@ class TestCustomLowering(InductorTestCase):
     @requires_gpu()
     @skipIfRocm
     @skipIfXpu(msg="`tl.inline_asm_elementwise` is not yet supported on Intel GPUs")
+    @skipIf(
+        GPU_TYPE == "npu",
+        "`tl.inline_asm_elementwise` is not supported on NPU (no inline PTX assembly on Ascend)",
+    )
     @skipIf(GPU_TYPE == "mps", "Not applicable to MPS")
     def test_reused_inline_asm_realized(self):
         def fn(inp):
