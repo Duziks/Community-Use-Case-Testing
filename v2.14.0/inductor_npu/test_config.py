@@ -5,6 +5,14 @@ from torch_npu.utils import _dynamo
 _dynamo.use_jit_script = True
 torch.cuda.get_device_capability = lambda :(10, 0)
 import torch_npu.testing
+# torch >= 2.14: torch_npu's patch_has_triton() is a no-op while
+# transfer_to_npu forces torch.utils._triton.has_triton to return False,
+# so triton_utils would skip defining its kernels (NameError). Restore the
+# device-aware has_triton before triton_utils is imported.
+import torch.utils._triton as _torch_triton
+
+if not _torch_triton.has_triton():
+    _torch_triton.has_triton = _dynamo.has_triton
 
 # Owner(s): ["module: inductor"]
 import functools

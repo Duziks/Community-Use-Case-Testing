@@ -7,6 +7,8 @@ torch.cuda.get_device_capability = lambda :(10, 0)
 import torch_npu.testing
 
 # Owner(s): ["module: inductor"]
+from torch.testing._internal.common_device_type import expectedFailureXPU
+
 
 import contextlib
 import unittest

@@ -36,6 +36,8 @@ if torch.npu.is_available():
         )
 
 # Owner(s): ["module: inductor"]
+from torch.testing._internal.inductor_utils import GPU_TYPE
+
 """
 OpInfo-based property tests for inductor numerical correctness.
 

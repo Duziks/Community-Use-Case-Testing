@@ -8,6 +8,8 @@ import torch_npu.testing
 import torch_npu._inductor
 
 # Owner(s): ["module: inductor"]
+import pytest
+
 
 import struct
 import time
@@ -23,6 +25,11 @@ from torch.testing._internal.inductor_utils import (
     GPU_TYPE,
     HAS_CUDA_AND_TRITON,
     requires_gpu,
+)
+
+_requires_cuda_dropout_alignment = pytest.mark.skipif(
+    not (IS_LINUX and HAS_CUDA_AND_TRITON),
+    reason="Inductor CUDA dropout alignment tests require Linux and CUDA",
 )
 
 

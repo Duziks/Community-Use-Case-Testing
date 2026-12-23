@@ -1892,17 +1892,7 @@ class TestPatternMatcher(TestCase):
         joint_graph.lazy_init()
 
         with torch._subclasses.FakeTensorMode() as mode:
-            for (
-                search_fn,
-                example_inputs,
-                trace_fn,
-                scalar_workaround,
-                search_fn_pattern,
-            ) in _known_precompiled_patterns:
-                # This test case is intended to verify that the serialization mechanism works correctly.
-                # It should skip the SDPA patterns in native PyTorch, as these patterns change frequently across versions.
-                if search_fn.__name__.startswith("_sfdp_pattern"):
-                    continue
+            for precompiled in _known_precompiled_patterns:
                 # Because the example_inputs were saved as fake tensors in a
                 # different FakeTensorMode we need to update them to our
                 # FakeTensorMode().
