@@ -238,11 +238,10 @@ class TestInductorCompileToPythonCudaCodegen(TestCase):
 def call(args):
     flat_1, = args
     args.clear()
-    assert_size_stride(flat_1, (128, 64), (64, 1), 'input')
-    with torch.cuda._DeviceGuard(0):
-        torch.cuda.set_device(0)
+    with torch.npu.utils.device(0):
+        torch.npu.set_device(0)
         flat_1 = copy_if_misaligned(flat_1)
-        buf0 = empty_strided_cuda((128, 64), (64, 1), torch.float32)
+        buf0 = empty_strided_npu((128, 64), (64, 1), torch.float32)
         # Topologically Sorted Source Nodes: [], Original ATen: []
         raw_stream0 = get_raw_stream(0)
         triton_poi_fused_0.run(flat_1, buf0, 8192, stream=raw_stream0)
@@ -274,11 +273,10 @@ def call(args):
 def call(args):
     flat_1, = args
     args.clear()
-    assert_size_stride(flat_1, (64, 256), (256, 1), 'input')
-    with torch.cuda._DeviceGuard(0):
-        torch.cuda.set_device(0)
+    with torch.npu.utils.device(0):
+        torch.npu.set_device(0)
         flat_1 = copy_if_misaligned(flat_1)
-        buf0 = empty_strided_cuda((64, ), (1, ), torch.float32)
+        buf0 = empty_strided_npu((64, ), (1, ), torch.float32)
         # Topologically Sorted Source Nodes: [], Original ATen: []
         raw_stream0 = get_raw_stream(0)
         triton_per_fused_0.run(flat_1, buf0, 64, 256, stream=raw_stream0)
@@ -311,22 +309,20 @@ def call(args):
 def call(args):
     flat_1, flat_2, flat_3 = args
     args.clear()
-    assert_size_stride_grouped((flat_3, flat_1), ((5, 4), (3, 4)), ((4, 1), (4, 1)), 'input')
-    with torch.cuda._DeviceGuard(0):
-        torch.cuda.set_device(0)
+    with torch.npu.utils.device(0):
+        torch.npu.set_device(0)
         flat_3 = copy_if_misaligned(flat_3)
         flat_1 = copy_if_misaligned(flat_1)
-        buf0 = empty_strided_cuda((5, 3), (3, 1), torch.float32)
-        # Topologically Sorted Source Nodes: [], Original ATen: [aten.mm]
+        buf0 = empty_strided_npu((5, 3), (3, 1), torch.float32)
+        # Topologically Sorted Source Nodes: [], Original ATen: [aten.matmul]
         extern_kernels.mm(flat_3, reinterpret_tensor(flat_1, (4, 3), (1, 4), 0), out=buf0)
         del flat_1
         del flat_3
-        assert_size_stride(flat_2, (3, ), (1, ), 'input')
         flat_2 = copy_if_misaligned(flat_2)
         buf1 = buf0; del buf0  # reuse
         # Topologically Sorted Source Nodes: [], Original ATen: [aten.add]
         raw_stream0 = get_raw_stream(0)
-        triton_poi_fused_add_0.run(buf1, flat_2, 15, stream=raw_stream0)
+        triton_poi_fused_add_0.run(buf1, flat_2, 5, 3, stream=raw_stream0)
         del flat_2
     return (buf1, )""",
         )
