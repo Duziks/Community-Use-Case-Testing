@@ -470,10 +470,11 @@ class MinimumMaximumTest(TestCase):
             STRICT=True,
         )
 
-        expected_min = torch.amin(x, dim=1)
-        expected_max = torch.amax(x, dim=1)
-        self.assertEqual(actual_min.view(torch.int32), expected_min.view(torch.int32))
-        self.assertEqual(actual_max.view(torch.int32), expected_max.view(torch.int32))
+        # NPU eager 的 amin/amax 抹平 ±0 符号；strict kernel 与 CPU 一致，故用 CPU 当基准
+        expected_min = torch.amin(x.cpu(), dim=1)
+        expected_max = torch.amax(x.cpu(), dim=1)
+        self.assertEqual(actual_min.cpu().view(torch.int32), expected_min.view(torch.int32))
+        self.assertEqual(actual_max.cpu().view(torch.int32), expected_max.view(torch.int32))
 
     def test_reduction_relaxed_signed_zero(self, device: str) -> None:
         x = torch.tensor(
