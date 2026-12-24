@@ -1442,12 +1442,13 @@ class TestUserStreamCompile(InductorTestCase):
             stripped = line.strip()
             if stripped.startswith(("with stream", "with default_stream")):
                 ctx = stripped
-            if "prepare_softmax_online" in line and ".run(" in line:
+            # NPU 不生成 prepare_softmax_online，改看普通 softmax 分解 kernel
+            if "triton_per_fused__softmax" in line and ".run(" in line:
                 softmax_ctx = ctx
-        self.assertIsNotNone(softmax_ctx, "prepare_softmax_online kernel not found")
+        self.assertIsNotNone(softmax_ctx, "softmax kernel not found")
         self.assertTrue(
             softmax_ctx.startswith("with stream"),
-            f"prepare_softmax_online must run on the side stream, got: {softmax_ctx}",
+            f"softmax must run on the side stream, got: {softmax_ctx}",
         )
 
     def test_codegen_structure_single_stream(self):
