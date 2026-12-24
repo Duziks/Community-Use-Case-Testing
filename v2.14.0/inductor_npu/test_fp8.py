@@ -224,6 +224,10 @@ class TestFP8Types(TestCase):
         self.assertNotIn("'in_ptr0': '*fp8e4nv'", code)
 
     @onlyCUDA
+    @unittest.skipIf(
+        torch.npu.is_available(),
+        "NPU arange does not support dtype=torch.uint8 (aclnnArange 161002).",
+    )
     @skipIfRocm
     @config.patch({"force_disable_caches": True})
     def test_float8_e4m3fn_uint8_storage_arithmetic_falls_back(self, device):
@@ -669,6 +673,11 @@ class TestFP8Lowering(TestCase):
     @unittest.skipIf(not PLATFORM_SUPPORTS_FP8, f8_msg)
     @skipIfRocm(msg="FP8 scaled_mm tensorwise eager path is not supported by hipBLAS")
     @onlyCUDA
+    @unittest.skipIf(
+        torch.npu.is_available(),
+        "NPU: aclnnInplaceOne has no float8 support and aclnnQuantMatmulV5 "
+        "rejects mixed-rank (0-D / 3-D) tensorwise scales (error 161002).",
+    )
     @parametrize(
         "scale_a_shape,scale_b_shape",
         [
