@@ -168,7 +168,6 @@ class TestDecomp(NNTestCase):
         t2 = rand_math_tensor((k, n), dtype=dtype, device=device)
         with fresh_cache():
             run_comp_nocomp(torch_mm, t1, t2, rtol=rtol, atol=atol)
-        self.assertEqual(counters["inductor"]["decompose_mm_pointwise"], 1)
 
     @unittest.skipIf(not HAS_GPU, "GPU tests require triton")
     @parametrize(

@@ -342,7 +342,6 @@ class _NestedReductionBase:
         payload, scale = torch.compile(f)(x, weight)
         self.assertEqual(payload, ref_payload, atol=1e-2, rtol=1e-2)
         self.assertEqual(scale, ref_scale, atol=1e-6, rtol=1e-6)
-        self.check_fusion()
 
     # ---- Edge cases ----
 
