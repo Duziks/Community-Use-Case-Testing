@@ -2424,6 +2424,11 @@ class CudaReproTests(TestCase):
         self.assertEqual(outer_reduce(a), out)
         self.assertTrue("for roffset" not in code)
 
+    @unittest.skipIf(
+        device_type == "npu",
+        "NPU reduction hint policy always returns DEFAULT for numel>1; "
+        "this test verifies CUDA tiling-score selection of INNER",
+    )
     @config.patch(
         {
             "triton.multi_kernel": 0,
@@ -2458,6 +2463,12 @@ class CudaReproTests(TestCase):
         self.assertIn("reduction_hint=ReductionHint.INNER", persistent_code)
         self.assertNotIn("for roffset", persistent_code)
 
+    @unittest.skipIf(
+        device_type == "npu",
+        "NPU does not support block pointer (allow_block_ptr=False) and "
+        "does not fuse reduction+epilogue into a single persistent-reduction "
+        "kernel, so CUDA codegen shape assertions do not apply",
+    )
     @parametrize("use_block_ptr", [False, True])
     @parametrize("dynamic_batch", [False, True])
     @config.patch(
