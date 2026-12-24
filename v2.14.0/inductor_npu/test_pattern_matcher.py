@@ -74,6 +74,11 @@ def _addmm_codegen_pattern():
         return "torch.ops.aten.addmm.default("
     return "extern_kernels.addmm("
 
+def _baddbmm_codegen_pattern():
+    if GPU_TYPE == "npu":
+        return "torch.ops.aten.baddbmm.default("
+    return "extern_kernels.baddbmm("
+
 class OpaqueScaleFactor(CustomClassBase):
     def __init__(self, val):
         self.val = val
@@ -1551,7 +1556,7 @@ class TestPatternMatcher(TestCase):
 
         actual, (code) = run_and_get_code(fn, args[0], args[1], args[2])
         self.assertEqual(actual, torch.baddbmm(*args))
-        FileCheck().check("extern_kernels.baddbmm(").run(code[0])
+        FileCheck().check(_baddbmm_codegen_pattern()).run(code[0])
 
         @torch.compile()
         def fn2(inp, a, b):
@@ -1701,7 +1706,7 @@ class TestPatternMatcher(TestCase):
 
         actual, (code) = run_and_get_code(torch.compile(fn), args[0], args[1])
         self.assertEqual(actual, fn(*args))
-        self.assertEqual(code[0].count("extern_kernels.addmm("), 3)
+        self.assertEqual(code[0].count(_addmm_codegen_pattern()), 3)
         self.assertNotIn("extern_kernels.mm(", code[0])
 
     @parametrize("dtype", [torch.bfloat16, torch.float16])
