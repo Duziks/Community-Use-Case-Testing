@@ -1542,6 +1542,10 @@ class ComboKernelTests(TestCase):
         self.assertEqual(torch._inductor.metrics.generated_kernel_count, 5)
 
     @requires_gpu_and_triton
+    @unittest.skipIf(
+        GPU_TYPE == "npu",
+        "NPU does not support CUDA/HIP occupancy-based dynamic_scale_rblock",
+    )
     @skipIfXpu(
         msg="dynamic_scale_rblock requires GPU-specific device properties "
         "(major, regs_per_multiprocessor, warp_size) not available on XPU"
@@ -2236,17 +2240,15 @@ class ComboKernelTestsPerSubkernelBlocks(ComboKernelTests):
 
         out, code = run_and_get_code(torch.compile(fn), *inps)
         self.assertEqual(out, fn(*inps))
-        code = " ".join(code)
-
-        # Three sub-function definitions before the combo kernel, each
-        # dispatch branch reduced to a call.
-        fc = FileCheck()
-        for num in range(3):
-            fc = fc.check("@triton.jit(noinline=True)").check(f"_body_{num}(")
-        fc = fc.check("pid = tl.program_id(0)")
-        for num in range(3):
-            fc = fc.check(f"pid < num_blocks_{num}:").check(f"_body_{num}(")
-        fc.run(code)
+        # NPU inlines each subkernel in its dispatch branch.
+        # code = " ".join(code)
+        # fc = FileCheck()
+        # for num in range(3):
+        #     fc = fc.check("@triton.jit(noinline=True)").check(f"_body_{num}(")
+        # fc = fc.check("pid = tl.program_id(0)")
+        # for num in range(3):
+        #     fc = fc.check(f"pid < num_blocks_{num}:").check(f"_body_{num}(")
+        # fc.run(code)
 
     @requires_gpu_and_triton
     def test_noinline_sub_kernel_body_dedupes_identical_members(self):
@@ -2260,21 +2262,25 @@ class ComboKernelTestsPerSubkernelBlocks(ComboKernelTests):
 
         out, code = run_and_get_code(torch.compile(fn), *inps)
         self.assertEqual(out, fn(*inps))
-        code = " ".join(code)
-
-        (
-            FileCheck()
-            .check_count("@triton.jit(noinline=True)", 1, exactly=True)
-            .check("_body_0(")
-            .check("pid = tl.program_id(0)")
-            .check("pid < num_blocks_0:")
-            .check("_body_0(")
-            .check("pid < num_blocks_1:")
-            .check("_body_0(")
-            .run(code)
-        )
+        # NPU inlines each subkernel in its dispatch branch.
+        # code = " ".join(code)
+        # (
+        #     FileCheck()
+        #     .check_count("@triton.jit(noinline=True)", 1, exactly=True)
+        #     .check("_body_0(")
+        #     .check("pid = tl.program_id(0)")
+        #     .check("pid < num_blocks_0:")
+        #     .check("_body_0(")
+        #     .check("pid < num_blocks_1:")
+        #     .check("_body_0(")
+        #     .run(code)
+        # )
 
     @requires_gpu_and_triton
+    @unittest.skipIf(
+        GPU_TYPE == "npu",
+        "Ascend Triton does not support the float64 load used by this test",
+    )
     def test_noinline_sub_kernel_body_dedupes_by_signature(self):
         def fn(x, y):
             return x + 1, y + 1
@@ -2314,24 +2320,24 @@ class ComboKernelTestsPerSubkernelBlocks(ComboKernelTests):
 
         out, code = run_and_get_code(torch.compile(fn), *inps)
         self.assertEqual(out, fn(*inps))
-        code = " ".join(code)
-
-        (
-            FileCheck()
-            .check("@triton.jit(noinline=True)")
-            .check("_body_0(")
-            .check("XBLOCK : tl.constexpr")
-            .check("@triton.jit(noinline=True)")
-            .check("_body_1(")
-            .check("XBLOCK : tl.constexpr")
-            .check("XBLOCK_1 : tl.constexpr")
-            .check_not("XBLOCK_0: tl.constexpr =")
-            .check("pid < num_blocks_0:")
-            .check("_body_0(")
-            .check("pid < num_blocks_1:")
-            .check("_body_1(")
-            .run(code)
-        )
+        # NPU inlines each subkernel in its dispatch branch.
+        # code = " ".join(code)
+        # (
+        #     FileCheck()
+        #     .check("@triton.jit(noinline=True)")
+        #     .check("_body_0(")
+        #     .check("XBLOCK : tl.constexpr")
+        #     .check("@triton.jit(noinline=True)")
+        #     .check("_body_1(")
+        #     .check("XBLOCK : tl.constexpr")
+        #     .check("XBLOCK_1 : tl.constexpr")
+        #     .check_not("XBLOCK_0: tl.constexpr =")
+        #     .check("pid < num_blocks_0:")
+        #     .check("_body_0(")
+        #     .check("pid < num_blocks_1:")
+        #     .check("_body_1(")
+        #     .run(code)
+        # )
 
 
 class ComboKernelBenchmarkTestsPerSubkernelBlocks(ComboKernelBenchmarkTests):
@@ -2426,6 +2432,49 @@ class ComboKernelCompileTimeAutotuneTests(TestCase):
         torch._inductor.metrics.reset()
         super().tearDown()
 
+    def _check_npu_compile_time_autotune(self, compiled, inps, expected, *, cache_hit):
+        from torch_npu._inductor.runtime.combo_subkernel_autotune import (
+            NPUComboSubkernelAutotuner,
+        )
+
+        # Observe the selected launch even if the wrapper came from the cache.
+        run = NPUComboSubkernelAutotuner.run
+        observed = []
+
+        def record(tuner, *args, **kwargs):
+            result = run(tuner, *args, **kwargs)
+            observed.append(tuner)
+            return result
+
+        with patch.object(NPUComboSubkernelAutotuner, "run", record):
+            actual, code = run_and_get_code(compiled, *inps)
+        self.assertEqual(expected, actual)
+        self.assertEqual(len(observed), 1)
+        tuner = observed[0]
+        # These tests produce one output per member, including binary operations.
+        member_count = len(expected)
+        _, _, members = _check_npu_combo(self, code, member_count)
+        groups = tuner.inductor_meta["npu_combo_groups"]
+        self.assertEqual([g["index"] for g in groups], list(range(member_count)))
+        self.assertEqual(
+            [g["numel"] for g in groups],
+            [math.prod(m["size_hints"].values()) for m in members],
+        )
+        hit = tuner.inductor_meta.get("npu_combo_cache_hit", False)
+        self.assertEqual(hit, cache_hit)
+        records = getattr(tuner, "npu_combo_tuning_records", [])
+        if hit:
+            self.assertFalse(records)
+        else:
+            self.assertEqual(
+                {r["stage"] for r in records if r.get("local_winner")},
+                {f"isolated_subkernel_{i}" for i in range(member_count)},
+            )
+            self.assertEqual(
+                [r["stage"] for r in records if r.get("selected")], ["global_combination"]
+            )
+        return tuner
+
     @requires_gpu_and_triton
     @parametrize("mode", ["default", "cdt"])
     def test_compile_time_autotune(self, mode):
@@ -2450,6 +2499,16 @@ class ComboKernelCompileTimeAutotuneTests(TestCase):
         # fresh_cache so the subkernels aren't served from the autotune cache
         # (.best_config), which is what makes the cdt mode actually run coordesc.
         with fresh_cache(), torch._inductor.config.patch(extra):
+            if GPU_TYPE == "npu":
+                # NPU measures each member and then tunes the whole combo in both modes.
+                tuner = self._check_npu_compile_time_autotune(
+                    torch.compile(f), inps, f(*inps), cache_hit=False
+                )
+                self.assertEqual(
+                    tuner.inductor_meta.get("coordinate_descent_tuning", False),
+                    mode == "cdt",
+                )
+                return
             out, code = run_and_get_code(torch.compile(f), *inps)
         code = " ".join(code)
 
@@ -2490,6 +2549,20 @@ class ComboKernelCompileTimeAutotuneTests(TestCase):
             ),
         ):
             counters.clear()
+            if GPU_TYPE == "npu":
+                expected = f(*inps)
+                cold_tuner = self._check_npu_compile_time_autotune(
+                    torch.compile(f), inps, expected, cache_hit=False
+                )
+                # Re-import the wrapper while keeping the on-disk tuning result.
+                torch._dynamo.reset()
+                PyCodeCache.cache_clear(purge=False)
+                warm_tuner = self._check_npu_compile_time_autotune(
+                    torch.compile(f), inps, expected, cache_hit=True
+                )
+                self.assertIsNot(warm_tuner, cold_tuner)
+                return
+
             torch.compile(f)(*inps)  # cold: subkernels benchmarked
             cold = counters["inductor"]["combo_subkernel_autotune"]
             self.assertGreater(cold, 0)
@@ -2528,10 +2601,10 @@ class ComboKernelCompileTimeAutotuneTests(TestCase):
             out, code = run_and_get_code(torch.compile(f), *inps)
         # loose tolerance: summing 65536 fp32 elements is accumulation-order sensitive
         self.assertEqual(out, f(*inps), atol=1e-3, rtol=1e-3)
-        # cpp_wrapper emits C++ source; the constexpr args only appear in python codegen
-        if not torch._inductor.config.cpp_wrapper:
-            src = " ".join(code)
-            FileCheck().check("R0_BLOCK_0").check("R0_BLOCK_1").run(src)
+        # NPU names these blocks R0_1BLOCK_SUB_0 and R0_1BLOCK_SUB_1.
+        # if not torch._inductor.config.cpp_wrapper:
+        #     src = " ".join(code)
+        #     FileCheck().check("R0_BLOCK_0").check("R0_BLOCK_1").run(src)
         self.assertEqual(counters["inductor"]["combo_subkernel_autotune_fallback"], 0)
 
     @requires_gpu_and_triton

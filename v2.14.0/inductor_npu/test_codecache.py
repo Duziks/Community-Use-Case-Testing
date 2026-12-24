@@ -5382,6 +5382,8 @@ class TestVecISACheckBuild(TestCase):
             subprocess.run(cmd, check=True)
 
             env = {k: v for k, v in os.environ.items() if k != "LD_LIBRARY_PATH"}
+            # Without LD_LIBRARY_PATH, the CPU probe cannot load the NPU backend's CANN dependencies.
+            env["TORCH_DEVICE_BACKEND_AUTOLOAD"] = "0"
             cold_load = f'from ctypes import cdll; cdll.LoadLibrary("{lib_path}")'
             cold = subprocess.run(
                 [sys.executable, "-c", cold_load], env=env, stderr=subprocess.DEVNULL

@@ -9586,7 +9586,7 @@ GPU_LAZY_AUTOTUNE_TEST_FAILURES = {
     # mode runs the generated JIT wrapper during compile, so it fails before
     # the AOTI package can be loaded.
     "test_aoti_custom_op_bad_fake_dtype_fails_fast": fail_gpu(
-        ("cuda", "xpu"), is_skip=True
+        ("cuda", "xpu", "npu"), is_skip=True
     ),
 }
 
