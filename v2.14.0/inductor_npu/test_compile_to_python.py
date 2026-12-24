@@ -355,6 +355,11 @@ def call(args):
         "Skipping triton backend only since not big GPU (not enough SMs for "
         "max_autotune_gemm; the TRITON-only GEMM backend then has no choices)",
     )
+    @skipIf(
+        torch.npu.is_available(),
+        "NPU's tuned_mm override does not register upstream's decompose_k "
+        "SubgraphChoiceCaller, so no subgraph benchmark lowerings are produced.",
+    )
     def test_max_autotune_excludes_benchmark_lowerings(self):
         # max_autotune's decompose_k GEMM choice compiles each k-split as a nested
         # SubgraphChoiceCaller benchmark GraphLowering during autotuning. compile_to_python

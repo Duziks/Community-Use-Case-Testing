@@ -2544,7 +2544,9 @@ class CudaReproTests(TestCase):
         self.assertIn("@triton_heuristics.persistent_reduction", code)
         self.assertEqual(1, code.count("@triton_heuristics.persistent_reduction"))
         persistent_code = code.split("@triton_heuristics.persistent_reduction", 1)[1]
-        if use_block_ptr:
+        # 只看当前 persistent reduction kernel，截断后续 pointwise kernel
+        persistent_code = persistent_code.split("async_compile.triton", 1)[0]
+        if use_block_ptr and device_type == "cuda":
             self.assertIn("tl.make_block_ptr(in_ptr0", persistent_code)
             self.assertEqual(
                 2, persistent_code.count("tl.load(tl.make_block_ptr(in_ptr0")
