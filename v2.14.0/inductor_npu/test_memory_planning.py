@@ -6,6 +6,10 @@ _dynamo.use_jit_script = True
 torch.cuda.get_device_capability = lambda :(10, 0)
 import torch_npu.testing
 import torch_npu._inductor
+import torch.utils._triton as _torch_triton
+
+if torch.npu.is_available() and not _torch_triton.has_triton():
+    _torch_triton.has_triton = _dynamo.has_triton
 
 # Owner(s): ["module: inductor"]
 
