@@ -2932,6 +2932,7 @@ def forward(self, arg0_1, arg1_1):
         self._assert_triton_compile_option(options, "enable_fp_fusion", False)
 
     @requires_gpu
+    @unittest.skipIf(GPU_TYPE == "npu", "fx_wrapper codegen not implemented for NPU")
     def test_triton_kernel_backend_options_preserved_in_fx_wrapper_hop(self):
         add_kernel = _get_backend_options_kernel(with_enable_fp_fusion=False)
         f = _get_backend_options_fn(add_kernel, BLOCK_SIZE=128, enable_fp_fusion=False)
