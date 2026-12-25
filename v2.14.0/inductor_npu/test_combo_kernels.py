@@ -109,6 +109,20 @@ def _ast_dict_value(node, name):
 def _meta_value(node, key):
     return ast.literal_eval(_ast_dict_value(node, key))
 
+
+def _check_npu_reduction_pair(test, code):
+    """Count both reductions whether NPU fuses them or launches them separately."""
+    count = 0
+    for _, kind, kwargs in _triton_kernels(code):
+        if kind not in ("reduction", "persistent_reduction"):
+            continue
+        meta = kwargs["inductor_meta"]
+        fields = {key.value: value for key, value in zip(meta.keys, meta.values)}
+        members = fields.get("combo_subkernel_meta")
+        count += len(members.elts) if members is not None else 1
+    test.assertEqual(count, 2)
+
+
 def _check_npu_combo(test, code, member_count):
     """Check the emitted member count and the NPU runtime/constexpr block ABI."""
     (kernel, heuristic, kwargs), = _triton_kernels(code)
@@ -1536,6 +1550,12 @@ class ComboKernelTests(TestCase):
         torch._dynamo.reset()
         torch._inductor.metrics.reset()
         out_eager = m(*inps)
+        if GPU_TYPE == "npu":
+            out_compiled, code = run_and_get_code(torch.compile(m), *inps)
+            torch.testing.assert_close(out_eager, out_compiled, rtol=1e-4, atol=1e-4)
+            _check_npu_reduction_pair(self, code)
+            return
+
         out_compiled = torch.compile(m)(*inps)
         torch.testing.assert_close(out_eager, out_compiled, rtol=1e-4, atol=1e-4)
         # Very-large reductions split out instead of co-fused: 5 kernels (4 = the regression).
@@ -2206,6 +2226,15 @@ class ComboKernelDynamicShapesTests(TestCase):
                 result, code = run_and_get_code(fn_c, a, b)
                 self.assertEqual(result[0], a.sum())
                 self.assertEqual(result[1], b.sum())
+                if GPU_TYPE == "npu":
+                    # Exercise a different length and the upper bound with the same graph.
+                    with torch._dynamo.config.patch(error_on_recompile=True):
+                        for size in (23, 32):
+                            x = torch.randn(size, device=GPU_TYPE)
+                            y = torch.randn(size, device=GPU_TYPE)
+                            self.assertEqual(fn_c(x, y), fn(x, y))
+                    continue
+
                 self.assertEqual(
                     torch._inductor.metrics.generated_kernel_count,
                     4 if benchmark else 1,
@@ -2384,6 +2413,10 @@ class ComboKernelBenchmarkTestsPerSubkernelBlocks(ComboKernelBenchmarkTests):
         )
         expected = fn(*inps)
 
+        if GPU_TYPE == "npu":
+            self._check_npu_regular_reduction(fn, inps, expected)
+            return
+
         with (
             fresh_cache(),
             patch.object(
@@ -2401,6 +2434,37 @@ class ComboKernelBenchmarkTestsPerSubkernelBlocks(ComboKernelBenchmarkTests):
             {key for key in source_only_configs[0] if key.startswith("R0_BLOCK")},
             {"R0_BLOCK_0", "R0_BLOCK_1"},
         )
+
+    def _check_npu_regular_reduction(self, fn, inps, expected):
+        from torch_npu._inductor.codegen.scheduling import NPUTritonScheduling
+
+        # Check the source-only fusion candidate. NPU selects tile values at runtime.
+        generate = NPUTritonScheduling.generate_combo_kernel_code
+        candidates = []
+
+        def capture(scheduler, *args, **kwargs):
+            result = generate(scheduler, *args, **kwargs)
+            if kwargs.get("only_gen_src_code"):
+                candidates.extend(
+                    kernel
+                    for _, kernel, nodes in result
+                    if kernel is not None and len(nodes) > 1
+                )
+            return result
+
+        with fresh_cache(), patch.object(
+            NPUTritonScheduling, "generate_combo_kernel_code", capture
+        ):
+            actual = torch.compile(fn)(*inps)
+
+        self.assertEqual(actual, expected, atol=2e-5, rtol=2e-5)
+        self.assertEqual(len(candidates), 1)
+        kernel = candidates[0]
+        self.assertFalse(kernel.enable_autotune)
+        members = kernel.inductor_meta["combo_subkernel_meta"]
+        self.assertEqual(len(members), 2)
+        for member in members:
+            self.assertFalse(member["persistent_reduction"])
 
 
 class ComboKernelDynamicShapesTestsPerSubkernelBlocks(ComboKernelDynamicShapesTests):
