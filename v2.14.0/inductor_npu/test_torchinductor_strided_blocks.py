@@ -1388,7 +1388,8 @@ class CommonTemplate:
             foo,
             *inps,
             expected_num_triton_kernels=1,
-            expected_num_block_pointers=3,
+            # NPU：主生成路径不生成 tl.make_block_ptr，改用 SIMT/ND tile
+            expected_num_block_pointers=0 if IS_NPU else 3,
             config_patches={
                 "triton.max_tiles": 3,
                 "triton.prefer_nd_tiling": True,
@@ -1396,7 +1397,12 @@ class CommonTemplate:
         )
 
         # Check for 3D tiling
-        self._assert_pointwise_ndims(code, 3)
+        if IS_NPU:
+            # NPU 3D tiling 的轴命名为 z0/y1/x2，对应 Z0BLOCK/Y1BLOCK/X2BLOCK_SUB
+            for block in ("Z0BLOCK", "Y1BLOCK", "X2BLOCK"):
+                self.assertIn(block, code)
+        else:
+            self._assert_pointwise_ndims(code, 3)
 
     @torch._dynamo.config.patch({"capture_scalar_outputs": True})
     @parametrize("num_tile_candidates", (1, 2))
