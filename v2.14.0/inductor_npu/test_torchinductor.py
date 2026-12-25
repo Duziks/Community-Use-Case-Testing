@@ -75,6 +75,18 @@ torch.cuda.get_device_capability = lambda :(10, 0)
 import torch_npu.testing
 import torch_npu._inductor
 
+# torch >= 2.14: torch_npu's patch_has_triton() is a no-op while
+# transfer_to_npu forces torch.utils._triton.has_triton to return False,
+# so triton_utils would skip defining its kernels (NameError). Restore the
+# device-aware has_triton before triton_utils is imported.
+# Import inductor_utils first so its HAS_TRITON / HAS_CUDA_AND_TRITON stay
+# False and the CUDA-only skip decorators in this file remain skipped.
+import torch.testing._internal.inductor_utils  # noqa: F401
+import torch.utils._triton as _torch_triton
+
+if not _torch_triton.has_triton():
+    _torch_triton.has_triton = _dynamo.has_triton
+
 # Owner(s): ["module: inductor"]
 # ruff: noqa: F841
 import contextlib
@@ -13047,7 +13059,22 @@ def forward(self, arg0_1: "Sym(s77)", arg1_1: "Sym(s27)", arg2_1: "Sym(s53)", ar
                 torch.randint_like(x, 1, 11),
             )
 
-        self.common(fn, (torch.zeros([3, 4])[:, ::2].permute(1, 0),), exact_stride=True)
+        # NPU：DynamoTestCase.setUpClass 打开了 canonicalize_output_graph_node_order，
+        # 会把图中互不依赖的随机算子按规范顺序重排（randint_like 被提前），而
+        # fallback_random 在 NPU 上走 eager 算子，执行顺序变化会让 RNG 取数整体
+        # 错位、与 eager 结果对不上。本用例验证的是随机算子数值与 stride，不是
+        # 节点重排，因此 NPU 下临时关闭规范化重排，保持与 eager 相同的执行顺序。
+        ctx = (
+            dynamo_config.patch({"canonicalize_output_graph_node_order": False})
+            if GPU_TYPE == "npu"
+            else contextlib.nullcontext()
+        )
+        with ctx:
+            self.common(
+                fn,
+                (torch.zeros([3, 4])[:, ::2].permute(1, 0),),
+                exact_stride=True,
+            )
 
     @config.patch(fallback_random=True)
     def test_like_randn_non_contiguous_rng_consistency(self):
@@ -20255,19 +20282,26 @@ if RUN_GPU:
                     kernels[0].triton_meta["configs"][0]
                 )
 
-                # NPU tiles pointwise kernels in 2D, so the signature is
-                #   (in_ptr0, out_ptr0, y0_numel, x1_numel, Y0BLOCK, X1BLOCK)
-                #   NO_ALIGN ALIGN     ALIGN    ALIGN    (runtime tiling args)
-                # Only the leading four slots carry the input-alignment
-                # decision this test is about; Y0BLOCK / X1BLOCK are extra
-                # runtime tiling args on torch_npu, so they are filtered out.
+                # NPU 的 pointwise 签名随实现变化（1D: in_ptr0/out_ptr0/x0_numel/
+                # X0BLOCK；2D: y0_numel/x1_numel/Y0BLOCK/X1BLOCK），运行期 tile 参数
+                # （名字含 BLOCK）不带对齐信息。按签名过滤掉这些参数，只对实际的
+                # 输入/输出指针和 numel 槽位做对齐断言。
+                signature = kernels[0].triton_meta["signature"]
+                non_block_indices = tuple(
+                    i
+                    for i, arg_name in enumerate(signature)
+                    if "BLOCK" not in arg_name.upper()
+                )
 
                 if offset % 4 == 0:
-                    expected_aligned = (0, 1, 2, 3)
+                    expected_aligned = non_block_indices
                 else:
-                    expected_aligned = (1, 2, 3)
+                    expected_aligned = tuple(
+                        i for i in non_block_indices if i != 0
+                    )
                 actual_aligned = tuple(
-                    i for i in arguments_that_are_divisible_by_16 if i < 4
+                    i for i in arguments_that_are_divisible_by_16
+                    if i in non_block_indices
                 )
                 self.assertEqual(actual_aligned, expected_aligned)
 
@@ -20278,10 +20312,19 @@ if RUN_GPU:
             arguments_that_are_divisible_by_16 = get_divisible_by_16(
                 kernels[0].triton_meta["configs"][0]
             )
-            # Same as above: ignore the trailing NPU-only tiling args.
+            # Same as above: ignore the runtime tiling args.
+            signature = kernels[0].triton_meta["signature"]
+            non_block_indices = tuple(
+                i
+                for i, arg_name in enumerate(signature)
+                if "BLOCK" not in arg_name.upper()
+            )
             self.assertEqual(
-                tuple(i for i in arguments_that_are_divisible_by_16 if i < 4),
-                (0, 1, 2, 3),
+                tuple(
+                    i for i in arguments_that_are_divisible_by_16
+                    if i in non_block_indices
+                ),
+                non_block_indices,
             )
 
         def test_optimize_indexing_dtype(self):
@@ -21066,10 +21109,14 @@ if RUN_GPU:
             fn_opt = torch.compile(fn)
             code = run_and_get_triton_code(fn_opt, x, 8)
             # load should be masked
-            self.assertTrue(
-                "tl.load(in_ptr0 + (tmp0), x0_mask" in code
-                or "tl.load(in_ptr0 + (tmp0), (x0_mask).to(tl.int1)" in code
-            )
+            # NPU: 1D tiling 的 mask 变量命名为 xmask（CUDA 为 x0_mask）
+            if GPU_TYPE == "npu":
+                self.assertIn("tl.load(in_ptr0 + (tmp0), xmask", code)
+            else:
+                self.assertTrue(
+                    "tl.load(in_ptr0 + (tmp0), x0_mask" in code
+                    or "tl.load(in_ptr0 + (tmp0), (x0_mask).to(tl.int1)" in code
+                )
             self.assertEqual(fn(x, 8), fn_opt(x, 8))
 
         @config.patch("triton.prefer_nd_tiling", True)
