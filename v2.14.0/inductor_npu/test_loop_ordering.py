@@ -1032,6 +1032,9 @@ class LoopOrderingTest(TestCase):
         )
 
     @inductor_config.patch("triton.coalesce_tiling_analysis", True)
+    # torch_npu defaults loop_reindexing_after_fusion to False; this test
+    # exercises the reindexing memory-coalescing guard, so enable it here.
+    @inductor_config.patch({"loop_reindexing_after_fusion": True})
     def test_horizontal_reindexing_memory_guard(self):
         def f(x):
             return x + 1, x.reshape(-1, 128).sum(dim=-1)
@@ -1049,7 +1052,7 @@ class LoopOrderingTest(TestCase):
                 return True
             return reject
 
-        x = torch.randn(16, 8192)
+        x = torch.randn(16, 8192, device=GPU_TYPE)
         with mock.patch.object(
             Scheduler, "_reindexing_regresses_memory_coalescing", reject_target
         ):
