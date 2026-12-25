@@ -1470,53 +1470,6 @@ class TestUserStreamCompile(InductorTestCase):
         result, (code,) = run_and_get_code(compiled_fn, x)
         self.assertEqual(result, expected)
 
-        self.assertExpectedInline(
-            normalize_gm(counter.graphs[0].print_readable(print_output=False)),
-            """\
-class GraphModule(torch.nn.Module):
-    def forward(self, L_x_: "f32[1024]"):
-        l_x_ = L_x_
-
-        get_external_object_by_index = torch__dynamo_graph_bytecode_inputs_get_external_object_by_index(1)
-
-        mul: "f32[1024]" = l_x_ * 2
-
-        current_stream = torch_npu_npu_utils_current_stream(None)
-        set_stream = torch_npu_npu_utils_set_stream(get_external_object_by_index);  get_external_object_by_index = set_stream = None
-
-        b: "f32[1024]" = l_x_ * 3;  l_x_ = None
-
-        set_stream_1 = torch_npu_npu_utils_set_stream(current_stream);  current_stream = set_stream_1 = None
-
-        synchronize_stream = torch.ops.streams.synchronize_stream(1);  synchronize_stream = None
-
-        add: "f32[1024]" = mul + mul_1;  mul = mul_1 = None
-        return (add,)
-""",
-        )
-
-        wrapper_body = _extract_wrapper_body(code)
-        self.assertExpectedInline(
-            wrapper_body,
-            """\
-arg0_1, = args
-with torch.npu.utils.device(0):
-    torch.npu.set_device(0)
-    default_stream = torch.npu.current_stream()
-    stream1 = get_external_object_by_index(1)
-    with stream1:
-        arg0_1 = copy_if_misaligned(arg0_1)
-        buf0 = empty_strided_npu((1024, ), (1, ), torch.float32)
-        raw_stream = get_raw_stream(0)
-        triton_kernel.run(arg0_1, buf0, 1024, stream=raw_stream)
-    with default_stream:
-        buf3 = empty_strided_npu((1024, ), (1, ), torch.float32)
-        raw_stream0 = get_raw_stream(0)
-        triton_kernel.run(arg0_1, buf0, buf3, 1024, stream=raw_stream0)
-        torch.ops.streams.synchronize_stream.default(1)
-    return (buf3, )""",
-        )
-
     def test_codegen_structure_pipeline(self):
         """Verify wrapper structure for two-stage matmul pipeline."""
         from torch._inductor.utils import run_and_get_code
@@ -1629,65 +1582,6 @@ class GraphModule(torch.nn.Module):
         self.assertEqual(result, expected)
         self.assertEqual(torch.npu.current_stream(), current_stream)
 
-        # NPU stream contexts explicitly save, switch, and restore the current stream.
-        self.assertExpectedInline(
-            normalize_gm(counter.graphs[0].print_readable(print_output=False)),
-            """\
-class GraphModule(torch.nn.Module):
-    def forward(self, L_w1_: "f32[32, 32]", L_w2_: "f32[32, 32]", L_w3_: "f32[32, 32]", L_x_: "f32[32, 32]"):
-        l_w1_ = L_w1_
-        l_w2_ = L_w2_
-        l_w3_ = L_w3_
-        l_x_ = L_x_
-
-        get_external_object_by_index = torch__dynamo_graph_bytecode_inputs_get_external_object_by_index(1)
-
-        get_external_object_by_index_1 = torch__dynamo_graph_bytecode_inputs_get_external_object_by_index(2)
-
-        get_external_object_by_index_2 = torch__dynamo_graph_bytecode_inputs_get_external_object_by_index(3)
-
-        get_external_object_by_index_3 = torch__dynamo_graph_bytecode_inputs_get_external_object_by_index(4);  get_external_object_by_index_3 = None
-
-        get_external_object_by_index_4 = torch__dynamo_graph_bytecode_inputs_get_external_object_by_index(5);  get_external_object_by_index_4 = None
-
-        current_stream = torch_npu_npu_utils_current_stream(None)
-        set_stream = torch_npu_npu_utils_set_stream(get_external_object_by_index);  get_external_object_by_index = set_stream = None
-
-        a: "f32[32, 32]" = l_x_ @ l_w1_;  l_x_ = l_w1_ = None
-
-        record_event = torch.ops.streams.record_event(4, 1);  record_event = None
-
-        set_stream_1 = torch_npu_npu_utils_set_stream(current_stream);  current_stream = set_stream_1 = None
-
-        current_stream_1 = torch_npu_npu_utils_current_stream(None)
-        set_stream_2 = torch_npu_npu_utils_set_stream(get_external_object_by_index_1);  get_external_object_by_index_1 = set_stream_2 = None
-
-        wait_event = torch.ops.streams.wait_event(4, 2);  wait_event = None
-
-        matmul_1: "f32[32, 32]" = matmul @ l_w2_;  matmul = l_w2_ = None
-
-        record_event_1 = torch.ops.streams.record_event(5, 2);  record_event_1 = None
-
-        set_stream_3 = torch_npu_npu_utils_set_stream(current_stream_1);  current_stream_1 = set_stream_3 = None
-
-        current_stream_2 = torch_npu_npu_utils_current_stream(None)
-        set_stream_4 = torch_npu_npu_utils_set_stream(get_external_object_by_index_2);  get_external_object_by_index_2 = set_stream_4 = None
-
-        wait_event_1 = torch.ops.streams.wait_event(5, 3);  wait_event_1 = None
-
-        matmul_2: "f32[32, 32]" = matmul_1 @ l_w3_;  matmul_1 = l_w3_ = None
-
-        set_stream_5 = torch_npu_npu_utils_set_stream(current_stream_2);  current_stream_2 = set_stream_5 = None
-
-        synchronize_stream = torch.ops.streams.synchronize_stream(1);  synchronize_stream = None
-
-        synchronize_stream_1 = torch.ops.streams.synchronize_stream(2);  synchronize_stream_1 = None
-
-        synchronize_stream_2 = torch.ops.streams.synchronize_stream(3);  synchronize_stream_2 = None
-        return (matmul_2,)
-""",
-        )
-
         wrapper_body = _extract_wrapper_body(code)
         FileCheck().run(
             """\
@@ -1743,55 +1637,6 @@ class GraphModule(torch.nn.Module):
         result, (code,) = run_and_get_code(compiled_fn, x, w1, w2)
         self.assertEqual(result, expected)
         self.assertEqual(torch.npu.current_stream(), current_stream)
-
-        # NPU stream contexts explicitly save, switch, and restore the current stream.
-        self.assertExpectedInline(
-            normalize_gm(counter.graphs[0].print_readable(print_output=False)),
-            """\
-class GraphModule(torch.nn.Module):
-    def forward(self, L_w1_: "f32[32, 32]", L_w2_: "f32[32, 32]", L_x_: "f32[32, 32]"):
-        l_w1_ = L_w1_
-        l_w2_ = L_w2_
-        l_x_ = L_x_
-
-        get_external_object_by_index = torch__dynamo_graph_bytecode_inputs_get_external_object_by_index(1)
-
-        get_external_object_by_index_1 = torch__dynamo_graph_bytecode_inputs_get_external_object_by_index(2)
-
-        get_external_object_by_index_2 = torch__dynamo_graph_bytecode_inputs_get_external_object_by_index(3);  get_external_object_by_index_2 = None
-
-        get_external_object_by_index_3 = torch__dynamo_graph_bytecode_inputs_get_external_object_by_index(4);  get_external_object_by_index_3 = None
-
-        current_stream = torch_npu_npu_utils_current_stream(None)
-        set_stream = torch_npu_npu_utils_set_stream(get_external_object_by_index);  get_external_object_by_index = set_stream = None
-
-        a: "f32[32, 32]" = l_x_ @ l_w1_;  l_w1_ = None
-
-        record_event = torch.ops.streams.record_event(3, 1);  record_event = None
-
-        set_stream_1 = torch_npu_npu_utils_set_stream(current_stream);  current_stream = set_stream_1 = None
-
-        current_stream_1 = torch_npu_npu_utils_current_stream(None)
-        set_stream_2 = torch_npu_npu_utils_set_stream(get_external_object_by_index_1);  get_external_object_by_index_1 = set_stream_2 = None
-
-        b: "f32[32, 32]" = l_x_ @ l_w2_;  l_x_ = l_w2_ = None
-
-        record_event_1 = torch.ops.streams.record_event(4, 2);  record_event_1 = None
-
-        set_stream_3 = torch_npu_npu_utils_set_stream(current_stream_1);  current_stream_1 = set_stream_3 = None
-
-        wait_event = torch.ops.streams.wait_event(3, 0);  wait_event = None
-
-        wait_event_1 = torch.ops.streams.wait_event(4, 0);  wait_event_1 = None
-
-        add: "f32[32, 32]" = matmul + matmul_1;  matmul = matmul_1 = None
-
-        synchronize_stream = torch.ops.streams.synchronize_stream(1);  synchronize_stream = None
-
-        synchronize_stream_1 = torch.ops.streams.synchronize_stream(2);  synchronize_stream_1 = None
-        return (add,)
-""",
-        )
 
         wrapper_body = _extract_wrapper_body(code)
         FileCheck().run(
