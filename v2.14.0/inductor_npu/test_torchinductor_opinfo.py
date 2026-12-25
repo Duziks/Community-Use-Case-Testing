@@ -1899,6 +1899,18 @@ class TestInductorOpInfo(TestCase):
                     continue
                 args = [sample_input.input] + list(sample_input.args)
                 kwargs = sample_input.kwargs
+                if (
+                    device_type == "npu"
+                    and op_name == "arange"
+                    and not dtype.is_floating_point
+                    and len(args) >= 3
+                    and isinstance(args[2], float)
+                    and int(args[2]) == 0
+                ):
+                    # aclnnArange casts the step to the integral output dtype, so a
+                    # fractional step (e.g. 0.5 -> 0) is rejected with "step must be
+                    # nonzero"; eager CPU instead produces a zero-filled range.
+                    continue
                 if "nn.functional.rms_norm" == op_name and kwargs.get("eps") is not None and kwargs.get("eps") <= 0:
                     continue
                 rtol, atol = _get_tolerances(dtype)
