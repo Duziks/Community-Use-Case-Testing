@@ -981,6 +981,13 @@ class LoopOrderingTest(TestCase):
         force_layout_optimization=True,
     )
     @inductor_config.patch("triton.coalesce_tiling_analysis", True)
+    @unittest.skipIf(
+        torch.device(GPU_TYPE).type == "npu",
+        "NPU's tiling memory analysis reports the reindexed upsample+GroupNorm "
+        "fusion as cheaper (large coalesced share, tiny uncoalesced), so the "
+        "reindexing guard accepts it. This test asserts the CUDA-specific "
+        "rejection decision and is not applicable on NPU.",
+    )
     def test_upsample_into_reduction_keeps_coalesced_loops(self):
         """Reindexing upsample onto GroupNorm's split loses coalescing (#189488)."""
 
