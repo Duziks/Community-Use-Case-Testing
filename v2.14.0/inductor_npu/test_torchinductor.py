@@ -13048,7 +13048,15 @@ def forward(self, arg0_1: "Sym(s77)", arg1_1: "Sym(s27)", arg2_1: "Sym(s53)", ar
         def fn(x):
             return torch.rand_like(x), torch.randn_like(x), torch.randint_like(x, 1, 11)
 
-        self.common(fn, [torch.zeros([20, 20])], exact_stride=True)
+        # 同 test_like_rands_sliced：NPU 下关闭规范化重排，保持与 eager 相同的
+        # RNG 执行顺序（否则 randint_like 被提前，randn/randint 取数错位）。
+        ctx = (
+            dynamo_config.patch({"canonicalize_output_graph_node_order": False})
+            if GPU_TYPE == "npu"
+            else contextlib.nullcontext()
+        )
+        with ctx:
+            self.common(fn, [torch.zeros([20, 20])], exact_stride=True)
 
     @config.patch(fallback_random=True)
     def test_like_rands_sliced(self):
@@ -16433,11 +16441,18 @@ def forward(self, arg0_1: "Sym(s77)", arg1_1: "Sym(s27)", arg2_1: "Sym(s53)", ar
             torch.compile(fn),
             a,
         )
-        FileCheck().check("assert_size_stride(").check(
-            target_assert_size_stride_str(
-                None, [16, 32], [32, 1], ["s77", "s27"], ["s27", 1]
-            )
-        ).run(code[0])
+        if GPU_TYPE == "npu":
+            # NPU wrapper 关闭了输入 size/stride 断言，改用 copy_if_misaligned
+            # + 输出侧 assert_tensor_metadata，故按 NPU 实际生成代码断言。
+            FileCheck().check("copy_if_misaligned(").check(
+                "assert_tensor_metadata("
+            ).run(code[0])
+        else:
+            FileCheck().check("assert_size_stride(").check(
+                target_assert_size_stride_str(
+                    None, [16, 32], [32, 1], ["s77", "s27"], ["s27", 1]
+                )
+            ).run(code[0])
 
     @requires_gpu()
     @skip_if_not_triton

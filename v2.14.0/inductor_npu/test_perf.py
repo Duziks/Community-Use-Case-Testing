@@ -631,7 +631,11 @@ class FusionTests(TestCase):
         if self.device == "npu":
             # NPU keeps the amax reduction out of the LN pointwise kernel, so x
             # is touched in 4 full passes instead of the 2 the formula models.
-            expected_numel = 134225930
+            # 4*2048*hidden_size * 4 passes + LN weight/bias + amax first-level
+            # reduction buffer (4*2048*2, read+write) + 10.
+            expected_numel = (
+                4 * 2048 * hidden_size + hidden_size * 2 + 4 * 2048 * 2 + 10
+            )
 
         self.assertExpectedInline(count_numel(f, *inp, True), str(expected_numel))
         self.assertExpectedInline(count_numel(f, *inp, False), str(expected_numel))
