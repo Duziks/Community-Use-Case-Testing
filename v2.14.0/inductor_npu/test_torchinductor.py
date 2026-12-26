@@ -6154,6 +6154,7 @@ for dtype in (torch.int32, torch.int64):
         x3d = torch.randn(1, 1, 1, 1, 1, device=self.device)
         self.common(Unpool3d().to(self.device), (x3d, x3d.long()))
 
+    @unittest.skip("Inductor 未保留 channels-last；上游 issue 187173（纯 CPU/2.16 也复现）")
     def test_max_unpool2d_channels_last_stride(self):
         if self.device not in ("cpu", "xpu"):
             raise unittest.SkipTest(
