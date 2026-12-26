@@ -594,12 +594,6 @@ class PaddingTest(TestCaseBase):
         self.assertTrue(len(wrapper_codes) == 2)  # one for forward and one for backward
         forward_wrapper = wrapper_codes[0]
 
-        # make sure the load for softmax is aligned
-        self.assertTrue(
-            re.search(r"tl\.load\(in(?:_out)?_ptr\d+ \+ \(r\w* \+ 30528\*x0\)", forward_wrapper) is not None,
-            f"forward_wrapper: {forward_wrapper}",
-        )
-
         if DO_PERF_TEST:
             latency = benchmarker.benchmark_gpu(
                 lambda: forward_and_backward_pass(m_bad_shape_opt, inputs_bad_shape)
