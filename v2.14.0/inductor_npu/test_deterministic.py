@@ -16,6 +16,9 @@ import torch_npu._inductor
 # forces it to False). pad_mm.can_pad() bails out when has_triton() is False,
 # so test_mm_padding(deterministic=False) would never benchmark (pad_mm_bench==0).
 _dynamo.patch_has_triton()
+import torch.utils._triton as _torch_triton
+if not _torch_triton.has_triton():
+    _torch_triton.has_triton = _dynamo.has_triton
 
 # Owner(s): ["module: inductor"]
 import contextlib
