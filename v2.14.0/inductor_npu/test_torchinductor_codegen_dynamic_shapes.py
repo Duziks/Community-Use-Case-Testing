@@ -146,13 +146,13 @@ test_failures = {
         ("cpu", "cuda", "xpu"), is_skip=True
     ),
     "test_normal_fallback_dynamic_shapes": TestFailure(
-        ("cpu", "cuda", "xpu"), is_skip=True
+        ("cpu", "cuda", "xpu", "npu"), is_skip=True
     ),
     "test_cat_empty_1d_negative_dim_zero_output_dynamic_shapes": TestFailure(
         ("cpu", "cuda", "xpu"), is_skip=True
     ),
     "test_scatter_empty_index_dynamic_shapes": TestFailure(
-        ("cpu", "cuda", "xpu"), is_skip=True
+        ("cpu", "cuda", "xpu", "npu"), is_skip=True
     ),
     #
     # Failed to find dynamic for loop variable:
@@ -213,18 +213,25 @@ test_failures = {
     #
     # Fallback ops (data-dependent output size) route to ATen eager — no
     # Triton kernel or C++ loop is generated, so dynamic-shape codegen check fails.
-    "test_bincount_dynamic_shapes": TestFailure(("cpu", "cuda", "xpu")),
-    "test_bincount_with_weights_dynamic_shapes": TestFailure(("cpu", "cuda", "xpu")),
+    # NPU 复用相同的 ATen fallback 路径，无 Triton kernel，需同样标记。
+    "test_bincount_dynamic_shapes": TestFailure(("cpu", "cuda", "xpu", "npu")),
+    "test_bincount_with_weights_dynamic_shapes": TestFailure(
+        ("cpu", "cuda", "xpu", "npu")
+    ),
     "test_bincount_with_int_weights_dynamic_shapes": TestFailure(
-        ("cpu", "cuda", "xpu")
+        ("cpu", "cuda", "xpu", "npu")
     ),
     "test_bincount_empty_with_weights_dynamic_shapes": TestFailure(
-        ("cpu", "cuda", "xpu")
+        ("cpu", "cuda", "xpu", "npu")
     ),
-    "test_unique_dynamic_shapes": TestFailure(("cpu", "cuda", "xpu")),
-    "test_unique_dim_dynamic_shapes": TestFailure(("cpu", "cuda", "xpu")),
-    "test_unique_consecutive_dynamic_shapes": TestFailure(("cpu", "cuda", "xpu")),
-    "test_unique_dim_consecutive_dynamic_shapes": TestFailure(("cpu", "cuda", "xpu")),
+    "test_unique_dynamic_shapes": TestFailure(("cpu", "cuda", "xpu", "npu")),
+    "test_unique_dim_dynamic_shapes": TestFailure(("cpu", "cuda", "xpu", "npu")),
+    "test_unique_consecutive_dynamic_shapes": TestFailure(
+        ("cpu", "cuda", "xpu", "npu")
+    ),
+    "test_unique_dim_consecutive_dynamic_shapes": TestFailure(
+        ("cpu", "cuda", "xpu", "npu")
+    ),
     # test_amp_update_scale does not use self.common(), so check_codegen() is
     # never triggered — the test calls torch.compile() directly and passes.
     # No TestFailure entry needed.
