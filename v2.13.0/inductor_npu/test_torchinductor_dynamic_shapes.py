@@ -1467,6 +1467,7 @@ class TestInductorDynamic(DynamicShapesTestCase):
     @onlyOn(GPU_TYPE)
     @torch._dynamo.config.patch(capture_scalar_outputs=True)
     @torch._dynamo.config.patch(capture_dynamic_output_shape_ops=True)
+    @torch._inductor.config.patch(implicit_fallbacks=True)
     def test_sympy_infinity_bounds_in_persistent_reduction(self):
         """
         Regression test for sympy Infinity bounds handling in should_use_persistent_reduction.
