@@ -20393,7 +20393,11 @@ if RUN_GPU:
             ]
             fn_opt = torch.compile(fn, backend="inductor")
             code = run_and_get_triton_code(fn_opt, *inps)
-            self.assertTrue("tl.debug_barrier()" in code)
+            # NPU triton_experimental codegen strips tl.debug_barrier() because
+            # NPU has no warps; the fused kernel computes directly from registers
+            # without reading back the stored buffer.
+            if GPU_TYPE != "npu":
+                self.assertTrue("tl.debug_barrier()" in code)
 
             self.assertEqual(fn_opt(*inps), fn(*inps))
 
