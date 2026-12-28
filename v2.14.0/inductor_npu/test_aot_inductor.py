@@ -9471,6 +9471,12 @@ def fail_gpu(suffixes: tuple[str, ...], is_skip=False):
 CPU_TEST_FAILURES = {
     # TODO: failed internally
     "test_multiple_output_alias": fail_cpu(is_skip=True),
+    # Loading an AOTInductor CPU package aborts with torch_npu imported
+    "test_aoti_custom_op_bad_fake_dtype_fails_fast": fail_cpu(is_skip=True),
+    "test_composed_dynamic_size_integer_symbol_recovery": fail_cpu(is_skip=True),
+    "test_const_graph_no_autotune_at_compile_time": fail_cpu(is_skip=True),
+    "test_create_with_external_constants": fail_cpu(is_skip=True),
+    "test_switch_simple": fail_cpu(is_skip=True),
 }
 
 # test_failures, xfail by default, set is_skip=True to skip
