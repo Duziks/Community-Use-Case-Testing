@@ -2362,7 +2362,17 @@ class TestCutlassBackend(TestCase):
     @skipXPUIf(not Xe2_Or_Later, "")
     @skipCUDAIf(not SM90OrLater, "need sm_90")
     @xfailIfSM120OrLater
-    @use_evt_config
+    @(
+        config.patch(
+            {
+                "max_autotune": True,
+                "max_autotune_gemm_backends": "TRITON",
+                "benchmark_epilogue_fusion": False,
+            }
+        )
+        if GPU_TYPE == "npu"
+        else use_evt_config
+    )
     def test_evt_reshaped_external_read_fusion(self):
         """
         Regression test: when an epilogue node reads an external buffer whose
@@ -2393,12 +2403,24 @@ class TestCutlassBackend(TestCase):
 
         model = TestModel().to(GPU_TYPE)
         ref = model(a, b, bias3d)
-        result = torch.compile(model, fullgraph=True)(a, b, bias3d)
+        compiled = torch.compile(model, fullgraph=True)
+        if GPU_TYPE == "npu":
+            from torch._inductor.utils import run_and_get_kernels
+
+            result, kernels = run_and_get_kernels(compiled, a, b, bias3d)
+        else:
+            result = compiled(a, b, bias3d)
         torch.testing.assert_close(result, ref, atol=1e-2, rtol=1e-2)
-        self.assertEqual(
-            torch._dynamo.utils.counters["inductor"]["cutlass_epilogue_fusion_counter"],
-            1,
-        )
+        if GPU_TYPE == "npu":
+            # Check the matmul and its epilogue in one NPU Triton kernel.
+            self.assertEqual(len(kernels), 1)
+            self.assertIn("tl.dot(", kernels[0])
+            self.assertIn("tl.maximum(", kernels[0])
+        else:
+            self.assertEqual(
+                torch._dynamo.utils.counters["inductor"]["cutlass_epilogue_fusion_counter"],
+                1,
+            )
 
     @skipXPUIf(not Xe2_Or_Later, "")
     @skipCUDAIf(not SM90OrLater, "need sm_90")
