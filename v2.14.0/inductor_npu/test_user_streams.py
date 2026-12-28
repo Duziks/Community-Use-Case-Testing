@@ -312,20 +312,19 @@ with torch.xpu._DeviceGuard(0):
         self.assertTrue(make_line(0).setup_stream_cache)
 
     @unittest.skipIf(not TEST_CUDA, "requires CUDA")
-    @xfailIfNoAcceleratorTriton
     def test_generated_code_uses_get_stream_by_index(self):
         """Generated inductor code should use _get_stream_by_index."""
         from torch._inductor.utils import run_and_get_code
 
         def fn(x):
-            s = torch.Stream(device="cuda")
+            s = torch.Stream(device="npu")
             with s:
                 return x + 1
 
-        x = torch.ones(4, 4, device="cuda")
+        x = torch.ones(4, 4, device="npu")
         result, code = run_and_get_code(torch.compile(fn), x)
         FileCheck().check("_get_stream_by_index").run(code[0])
-        expected = fn(torch.ones(4, 4, device="cuda"))
+        expected = fn(torch.ones(4, 4, device="npu"))
         torch.testing.assert_close(result, expected)
 
 
@@ -2891,20 +2890,19 @@ instantiate_parametrized_tests(TestStreamCudagraphInteraction)
 
 @unittest.skipIf(not TEST_CUDA, "requires CUDA")
 class TestStreamExternalObjectRestore(InductorTestCase):
-    @xfailIfNoAcceleratorTriton
     def test_restore_external_objects_before_backward(self):
         """Forward snapshots external object registry, backward restores it."""
         from torch._dynamo.graph_bytecode_inputs import store_user_object_weakrefs
 
         def fn(x):
-            s = torch.Stream(device="cuda")
+            s = torch.Stream(device="npu")
             with s:
                 return x * 2 + 1
 
         compiled_fn = torch.compile(fn)
-        x = torch.randn(4, 4, device="cuda", requires_grad=True)
+        x = torch.randn(4, 4, device="npu", requires_grad=True)
         out = compiled_fn(x)
-        store_user_object_weakrefs(torch.cuda.Stream())
+        store_user_object_weakrefs(torch.npu.Stream())
         out.sum().backward()
         self.assertIsNotNone(x.grad)
         torch.testing.assert_close(x.grad, torch.full_like(x, 2.0))
