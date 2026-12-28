@@ -9,7 +9,10 @@ import torch_npu._inductor
 
 # Owner(s): ["module: inductor"]
 
+import gc
+import os
 import unittest
+from functools import wraps
 from unittest import mock
 from unittest.mock import patch
 
@@ -33,7 +36,33 @@ from torch.testing._internal.common_utils import (
     skipIfXpu,
 )
 from torch.testing._internal.inductor_utils import GPU_TYPE, HAS_GPU
-from torch.utils._triton import has_triton_tma_device
+from torch.utils._triton import has_triton_package, has_triton_tma_device
+
+
+def _supports_rms_norm_bwd():
+    if GPU_TYPE == "npu":
+        return torch.npu.is_available() and has_triton_package()
+    return has_triton_tma_device()
+
+
+def _large_rms_norm_test(fn):
+    if GPU_TYPE != "npu":
+        return largeTensorTest("16GB", device=GPU_TYPE, inductor=True)(fn)
+
+    # largeTensorTest in PyTorch 2.14 does not recognize NPU. Keep the same
+    # free-memory requirement, including the extra copy for the C++ wrapper.
+    @wraps(fn)
+    def check_memory(self, *args, **kwargs):
+        if not torch.npu.is_available():
+            self.skipTest("NPU is not available")
+        gc.collect()
+        torch.npu.empty_cache()
+        required = (32 if inductor_config.cpp_wrapper else 16) * 1024**3
+        if torch.npu.mem_get_info(torch.npu.current_device())[0] < required:
+            self.skipTest("Insufficient NPU memory")
+        return fn(self, *args, **kwargs)
+
+    return check_memory
 
 
 class TestBase(TestCase):
@@ -405,8 +434,59 @@ class MixOrderReductionTest(TestBase):
             metrics.codegen_mix_order_reduction,
         )
 
+    def _check_rms_norm_bwd(self, f, fwd_bwd, allow_multi_stages):
+        def run():
+            opt_f = torch.compile(
+                f,
+                options={
+                    "split_reductions": False,
+                    "triton.mix_order_reduction_allow_multi_stages": allow_multi_stages,
+                },
+            )
+            return utils.run_and_get_code(fwd_bwd, opt_f)
+
+        ref = fwd_bwd(f)
+        if GPU_TYPE == "npu":
+            # Only the experimental NPU scheduler supports mix-order reduction.
+            # Keep it selected through lazy backward compilation as well.
+            try:
+                with patch.dict(os.environ, TORCHINDUCTOR_NPU_BACKEND="triton_experimental"):
+                    act, (_, bwd_wrapper) = run()
+            finally:
+                torch_npu._inductor._load_backend()
+        else:
+            act, (_, bwd_wrapper) = run()
+
+        self.assertTrue(same(ref, act, tol=1e-2), f"ref:\n{ref}\nact:\n{act}")
+        self.assertEqual(
+            inductor_config.triton.mix_order_reduction,
+            metrics.codegen_mix_order_reduction,
+        )
+        if GPU_TYPE == "npu" and "'uses_tma': True" not in bwd_wrapper:
+            # NPU uses pointer loads and stores. The row index must advance
+            # inside the split loop, even without a device tensor descriptor.
+            (
+                FileCheck()
+                .check("xoffset = tl.program_id(0) * RSPLIT_SIZE")
+                .check("xindex = xoffset + tl.arange(0, XBLOCK)")
+                .check("tl.range(0, split_size, XBLOCK")
+                .check("xindex += XBLOCK")
+                .check("tl.load(")
+                .check("tl.store(")
+                .run(bwd_wrapper)
+            )
+        else:
+            # Device TMA descriptors index off the scalar xoffset.
+            (
+                FileCheck()
+                .check("'uses_tma': True")
+                .check("'uses_device_tma': True")
+                .check("xoffset += XBLOCK")
+                .run(bwd_wrapper)
+            )
+
     @unittest.skipUnless(
-        has_triton_tma_device(), "Test requires Triton TMA device support"
+        _supports_rms_norm_bwd(), "Test requires NPU Triton or a Triton TMA device"
     )
     @parametrize("allow_multi_stages", (False, True))
     @inductor_config.patch(
@@ -416,7 +496,7 @@ class MixOrderReductionTest(TestBase):
         }
     )
     # The 1M-row input plus its grads needs a fair amount of device memory.
-    @largeTensorTest("16GB", device=GPU_TYPE, inductor=True)
+    @_large_rms_norm_test
     def test_rms_norm_bwd_tma(self, allow_multi_stages):
         """
         Regression test for https://github.com/pytorch/pytorch/issues/186241.
@@ -455,35 +535,10 @@ class MixOrderReductionTest(TestBase):
         dy = torch.randn_like(x)
         eps = 1e-5
 
-        opt_f = torch.compile(
-            f,
-            options={
-                "split_reductions": False,
-                "triton.mix_order_reduction_allow_multi_stages": allow_multi_stages,
-            },
-        )
-
-        ref = fwd_bwd(f)
-        act, (_, bwd_wrapper) = utils.run_and_get_code(fwd_bwd, opt_f)
-
-        self.assertTrue(same(ref, act, tol=1e-2), f"ref:\n{ref}\nact:\n{act}")
-        self.assertEqual(
-            inductor_config.triton.mix_order_reduction,
-            metrics.codegen_mix_order_reduction,
-        )
-        if inductor_config.triton.mix_order_reduction:
-            # The fix advances the scalar xoffset inside the mix-order loop so
-            # TMA descriptors point at the right tile each iteration.
-            (
-                FileCheck()
-                .check("'uses_tma': True")
-                .check("'uses_device_tma': True")
-                .check("xoffset += XBLOCK")
-                .run(bwd_wrapper)
-            )
+        self._check_rms_norm_bwd(f, fwd_bwd, allow_multi_stages)
 
     @unittest.skipUnless(
-        has_triton_tma_device(), "Test requires Triton TMA device support"
+        _supports_rms_norm_bwd(), "Test requires NPU Triton or a Triton TMA device"
     )
     @parametrize("allow_multi_stages", (False, True))
     @parametrize("shape", ((32768, 256), (32768 + 1023, 768)))
@@ -531,30 +586,7 @@ class MixOrderReductionTest(TestBase):
         dy = torch.randn_like(x)
         eps = 1e-5
 
-        opt_f = torch.compile(
-            f,
-            options={
-                "split_reductions": False,
-                "triton.mix_order_reduction_allow_multi_stages": allow_multi_stages,
-            },
-        )
-
-        ref = fwd_bwd(f)
-        act, (_, bwd_wrapper) = utils.run_and_get_code(fwd_bwd, opt_f)
-
-        self.assertTrue(same(ref, act, tol=1e-2), f"ref:\n{ref}\nact:\n{act}")
-        self.assertEqual(
-            inductor_config.triton.mix_order_reduction,
-            metrics.codegen_mix_order_reduction,
-        )
-        if inductor_config.triton.mix_order_reduction:
-            (
-                FileCheck()
-                .check("'uses_tma': True")
-                .check("'uses_device_tma': True")
-                .check("xoffset += XBLOCK")
-                .run(bwd_wrapper)
-            )
+        self._check_rms_norm_bwd(f, fwd_bwd, allow_multi_stages)
 
     @parametrize(
         "wbdtype",
