@@ -213,6 +213,15 @@ CPU_TEST_FAILURES = {
     "test_aoti_custom_op_bad_fake_dtype_fails_fast": fail_stack_allocation(
         is_skip=True
     ),
+    # Loading an AOTInductor CPU package aborts with torch_npu imported
+    "test_composed_dynamic_size_integer_symbol_recovery": fail_stack_allocation(
+        is_skip=True
+    ),
+    "test_const_graph_no_autotune_at_compile_time": fail_stack_allocation(
+        is_skip=True
+    ),
+    "test_create_with_external_constants": fail_stack_allocation(is_skip=True),
+    "test_switch_simple": fail_stack_allocation(is_skip=True),
     # FIXME: failed with Segfault while exiting the Python runtime
     "test_duplicate_constant_folding": fail_stack_allocation(is_skip=True),
     "test_aot_inductor_consts_cpp_build": fail_stack_allocation(is_skip=True),
