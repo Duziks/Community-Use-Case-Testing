@@ -260,6 +260,13 @@ inductor_skips["xpu"]["lu"] = {f32}
 inductor_skips["xpu"]["nn.functional.linear"] = {f16}
 inductor_skips["xpu"]["masked.cumprod"] = {f16}
 
+# [NPU-CHANGE] NPU dtype 能力缺口：polar fp16 / fp64 matmul 相关
+inductor_skips["npu"] = {
+    "polar": {f16},                # aclnnPolar 只支持 fp32
+    "linalg.matrix_sqrth": {f64},  # NPU 不支持 fp64 matmul（sample 走 SVD+matmul）
+    "linalg.polar": {f64},         # sample 走 SVD + matmul
+}
+
 inductor_expected_failures_single_sample = defaultdict(dict)
 
 inductor_expected_failures_single_sample["cpu"] = {

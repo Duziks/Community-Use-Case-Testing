@@ -319,6 +319,7 @@ inductor_skips["npu"] = dict(inductor_skips["cuda"])
 inductor_skips["npu"].update(
     {
         # NPU 上 Inductor 尚不支持 / 结果不可比的 op，按需增删
+        "polar": {f16},  # aclnnPolar 只支持 fp32
         "multinomial": {f16, f32, f64},  # 随机 op
         "H": {u8},
         "T": {u8},
