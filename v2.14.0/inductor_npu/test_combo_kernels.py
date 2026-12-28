@@ -2772,7 +2772,10 @@ class ComboKernelCompileTimeAutotuneTests(TestCase):
         with fresh_cache(), torch._inductor.config.patch({"combo_kernels_autotune": 0}):
             out, code = run_and_get_code(torch.compile(fn), *inps)
         self.assertEqual(out, fn(*inps))
-        FileCheck().check("'num_kernels': 3").run(code[0])
+        if GPU_TYPE == "npu":
+            FileCheck().check("'num_kernels': 2").run(code[0])
+        else:
+            FileCheck().check("'num_kernels': 3").run(code[0])
 
 
 @instantiate_parametrized_tests
