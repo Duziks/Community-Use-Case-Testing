@@ -334,7 +334,7 @@ inductor_skips["npu"].update(
         "addmm": {i32, i64},
         ("addmm", "decomposed"): {i32, i64},
         "addmv": {i32, i64},
-        "baddbmm": {i32, i64},
+        "baddbmm": {i32, i64,f16,f32},
         "bmm": {i32, i64},
         "mm": {i32, i64},
         "mv": {i32, i64},
@@ -388,6 +388,10 @@ inductor_skips["npu"].update(
         "nansum":{b8, i32, i64},
         "native_dropout_backward": {b8, i32, i64, f16, f32},
         "logaddexp":{f16,f32},
+        #2.14 quantile 计算引入f64，不支持
+        "quantile":{f32},
+        "nanquantile":{f32},
+        
     }
 )
 
