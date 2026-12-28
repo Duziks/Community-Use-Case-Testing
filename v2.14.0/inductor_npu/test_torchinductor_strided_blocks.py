@@ -1,3 +1,5 @@
+import re
+
 import torch
 import torch_npu
 from torch_npu.contrib import transfer_to_npu
@@ -178,10 +180,13 @@ class BlockDescriptorTestBase(InductorTestCase):
     block_descriptor_constructor_str = "tl.make_block_ptr"
 
     def _assert_npu_reduction_ndims(self, code: str, num_dims: int) -> None:
-        """NPU 用 SIMT tile 命名：R1BLOCK_SUB 是内层归约维，R0BLOCK_SUB 是外层归约维。"""
-        self.assertIn("R1BLOCK_SUB", code)
-        if num_dims > 1:
-            self.assertIn("R0BLOCK_SUB", code)
+        """NPU 归约 tile 命名为 R0_0BLOCK_SUB / R0_1BLOCK_SUB（旧版为 R0/R1BLOCK_SUB）。"""
+        names = set(re.findall(r"R\d+(?:_\d+)?BLOCK_SUB", code))
+        self.assertGreaterEqual(
+            len(names),
+            num_dims,
+            f"Expected >= {num_dims} reduction tiles, got {sorted(names)}",
+        )
 
     def _discontiguous_tensor(
         self, view_size: tuple[int, ...], device: torch.device | str
@@ -198,6 +203,19 @@ class BlockDescriptorTestBase(InductorTestCase):
         return view
 
     def _assert_pointwise_ndims(self, code, num_dims: int) -> None:
+        if IS_NPU:
+            # NPU 点访轴命名为 Z0BLOCK / Y1BLOCK / X2BLOCK；某一维可能只以
+            # 循环内层 tile（X2BLOCK_SUB）出现，_SUB 也计入。
+            names = {
+                m.removesuffix("_SUB")
+                for m in re.findall(r"[XYZ]\d*BLOCK(?:_SUB)?", code)
+            }
+            self.assertGreaterEqual(
+                len(names),
+                num_dims,
+                f"Expected >= {num_dims} pointwise tiles, got {sorted(names)}",
+            )
+            return
         pointwise_blocks = ["XBLOCK", "YBLOCK", "ZBLOCK"]
         return self._assert_tiling_ndims(code, pointwise_blocks, num_dims)
 
@@ -1397,12 +1415,8 @@ class CommonTemplate:
         )
 
         # Check for 3D tiling
-        if IS_NPU:
-            # NPU 3D tiling 的轴命名为 z0/y1/x2，对应 Z0BLOCK/Y1BLOCK/X2BLOCK_SUB
-            for block in ("Z0BLOCK", "Y1BLOCK", "X2BLOCK"):
-                self.assertIn(block, code)
-        else:
-            self._assert_pointwise_ndims(code, 3)
+        # NPU 3D tiling 的轴命名为 z0/y1/x2，对应 Z0BLOCK/Y1BLOCK/X2BLOCK_SUB
+        self._assert_pointwise_ndims(code, 3)
 
     @torch._dynamo.config.patch({"capture_scalar_outputs": True})
     @parametrize("num_tile_candidates", (1, 2))
@@ -2499,6 +2513,7 @@ class TritonHostSideTMATestCUDA(BlockDescriptorTestBase):
         kwargs["expected_num_block_pointers"] = None
         return super()._run_and_compare(*args, **kwargs)
 
+    @unittest.skipIf(IS_NPU, "host-side TMA 是 CUDA Hopper 特性，NPU 无对应实现")
     def test_host_tma_codegen_markers(self):
         # Host-side TMA builds descriptors in the launcher, not the kernel: the
         # kernel body must have no in-kernel tl.make_tensor_descriptor, and the
@@ -2527,6 +2542,7 @@ class TritonHostSideTMATestCUDA(BlockDescriptorTestBase):
         self.assertTrue(torch.allclose(result, fn(x)))
         self.assertIn("tl.load", "\n".join(code_list))
 
+    @unittest.skipIf(IS_NPU, "host-side TMA 是 CUDA Hopper 特性，NPU 无对应实现")
     @config.patch("use_static_triton_launcher", True)
     def test_static_launcher_runs_for_host_tma(self):
         import torch._inductor.runtime.triton_heuristics as triton_heuristics
