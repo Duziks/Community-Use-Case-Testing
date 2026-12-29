@@ -4022,9 +4022,16 @@ class CommonTemplate:
                 return torch.nn.functional.softshrink(x, lambd=lambd)
 
             self.assertEqual(fn(x), torch.nn.functional.softshrink(x, lambd=lambd))
-            self.assertEqual(
-                torch.compile(fn)(x), torch.nn.functional.softshrink(x, lambd=lambd)
-            )
+            if GPU_TYPE == "npu":
+                # NPU eager keeps lambd in float32 while CPU eager and Inductor
+                # narrow it to the input dtype, so compare compiled output with CPU eager.
+                expected = torch.nn.functional.softshrink(x.cpu(), lambd=lambd)
+                self.assertEqual(torch.compile(fn)(x).cpu(), expected)
+            else:
+                self.assertEqual(
+                    torch.compile(fn)(x),
+                    torch.nn.functional.softshrink(x, lambd=lambd),
+                )
 
     def test_relu(self):
         def fn(a, b):

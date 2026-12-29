@@ -45,6 +45,11 @@ from torch.testing._internal.inductor_utils import (
     RUN_GPU,
 )
 
+if GPU_TYPE == "npu":
+    # On NPU, HAS_GPU/RUN_GPU in inductor_utils only covers CUDA/XPU/MTIA.
+    # Enable the GPU (NPU) test class so NPU-suffixed tests are collected.
+    RUN_GPU = 1
+
 
 if IS_WINDOWS and IS_CI:
     # TODO(xuhancn) : Debug and confirm pass_fds status on Windows.
