@@ -523,6 +523,11 @@ class TestOnlineSoftmax(TestCase):
         torch.testing.assert_close(f(x, y), opt_f(x, y), atol=1e-3, rtol=1e-3)
 
     @parametrize("dtype", [torch.bfloat16, torch.float32])
+    @unittest.skipIf(
+        GPU_TYPE == "npu"
+        and os.environ.get("TORCHINDUCTOR_NPU_BACKEND", "default") == "default",
+        "Default NPU softmax uses NaN-propagating max2 and lacks the fmax2 path",
+    )
     def test_nan_propagation(self, dtype):
         """
         The softmax-internal max uses fmax (non-NaN-propagating) for
@@ -533,6 +538,14 @@ class TestOnlineSoftmax(TestCase):
         This is Triton-only because fmax is only implemented in the
         Triton persistent reduction path.
         """
+        self._check_nan_propagation(dtype, check_fmax=True)
+
+    if GPU_TYPE == "npu":
+        @parametrize("dtype", [torch.bfloat16, torch.float32])
+        def test_nan_propagation_npu_numeric(self, dtype):
+            self._check_nan_propagation(dtype, check_fmax=False)
+
+    def _check_nan_propagation(self, dtype, *, check_fmax):
         if not HAS_TRITON:
             self.skipTest("requires triton")
 
@@ -547,7 +560,8 @@ class TestOnlineSoftmax(TestCase):
         ref = torch.softmax(x, dim=-1)
         act, (code,) = run_and_get_code(torch.compile(torch.softmax), x, dim=-1)
 
-        self.assertIn("fmax2", code)
+        if check_fmax:
+            self.assertIn("fmax2", code)
 
         # Rows with NaN input must produce all-NaN output
         for row in range(3):
