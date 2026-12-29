@@ -27,6 +27,10 @@ from torch.testing._internal.common_utils import (
 )
 from torch.testing._internal.inductor_utils import GPU_TYPE
 
+if GPU_TYPE == "npu":
+    # test_pattern_matcher overrides the _dynamo.has_triton alias at import time.
+    from torch_npu._compat.inductor import has_triton as npu_has_triton
+
 
 class InductorProfilerTraceTests(TestCase):
     @contextlib.contextmanager
@@ -427,7 +431,7 @@ class InductorProfilerTraceTests(TestCase):
             self.assertEqual(updated_trace["traceEvents"][6]["args"]["stack"], stack)
 
     @(
-        unittest.skipUnless(_dynamo.has_triton(), "Triton is required on NPU")
+        unittest.skipUnless(npu_has_triton(), "Triton is required on NPU")
         if GPU_TYPE == "npu"
         else xfailIfNoAcceleratorTriton
     )
