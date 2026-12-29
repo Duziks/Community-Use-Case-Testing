@@ -35,13 +35,14 @@ import torch.nn as nn
 from torch._dynamo.backends.debugging import aot_eager_decomp_partition_with_mode
 from torch._dynamo.utils import counters
 from torch._functorch._aot_autograd.autograd_cache import AOTAutogradCache
-from torch._inductor import config
+from torch._inductor import config, cudagraph_utils
 from torch._inductor.codecache import FxGraphCache
 from torch._inductor.compile_fx import compile_fx_inner
-from torch._inductor.cudagraph_trees import (
+from torch_npu.npu._graph_tree import (
     AliasesPriorGraphOutput,
-    cudagraphify_impl as tree_cudagraphify_impl,
     ExecutionState,
+    get_container,
+    npugraphify_impl as tree_cudagraphify_impl,
 )
 from torch._inductor.cudagraph_utils import PlaceholderInfo
 from torch._inductor.test_case import TestCase as InductorTestCase
@@ -63,7 +64,6 @@ from torch.testing._internal.common_utils import (
     TEST_CUDA_GRAPH,
     TEST_WITH_SLOW,
 )
-from torch.testing._internal.inductor_utils import HAS_CUDA_AND_TRITON
 from torch.testing._internal.logging_utils import logs_to_string
 from torch.utils._mode_utils import no_dispatch
 from torch.utils._python_dispatch import TorchDispatchMode
@@ -170,7 +170,14 @@ class CUDAGraphAPIOnlyTests(TestCase):
         self.assertEqual(tuple(containers), existing_devices)
 
 
-if HAS_CUDA_AND_TRITON:
+if torch.npu.is_available() and _dynamo.has_triton():
+
+    def _check_npu_caching_allocator():
+        if os.environ.get("PYTORCH_NO_NPU_MEMORY_CACHING") == "1":
+            return cudagraph_utils.format_default_skip_message(
+                "NPU graph capture requires the caching allocator"
+            )
+        return None
 
     def get_all_cudagraph_segments():
         segments = torch.npu.memory_snapshot()
@@ -193,6 +200,14 @@ if HAS_CUDA_AND_TRITON:
     class CudaGraphTreeTests(TestCase):
         def setUp(self):
             super().setUp()
+            if not hasattr(torch._C, "_cuda_cudaCachingAllocator_is_enabled"):
+                self.enterContext(
+                    unittest.mock.patch.object(
+                        cudagraph_utils,
+                        "check_caching_allocator_for_cudagraphs",
+                        _check_npu_caching_allocator,
+                    )
+                )
             self.graph_stack = contextlib.ExitStack()
             self.graph_stack.enter_context(
                 config.patch(
@@ -223,8 +238,8 @@ if HAS_CUDA_AND_TRITON:
             warnings.resetwarnings()
 
         def get_manager(self, device_index=None):
-            return torch._inductor.cudagraph_trees.get_container(
-                device_index if device_index else self.device_idx
+            return get_container(
+                self.device_idx if device_index is None else device_index
             ).tree_manager
 
         def get_roots(self):
@@ -254,7 +269,7 @@ if HAS_CUDA_AND_TRITON:
 
         @staticmethod
         def run_next_generation(fn, *args, **kwargs):
-            torch.compiler.cudagraph_mark_step_begin()
+            torch.compiler.npugraph_mark_step_begin()
             return fn(*args, **kwargs)
 
         def replay_next_generation(self, fn, *args, **kwargs):
@@ -1788,7 +1803,7 @@ if HAS_CUDA_AND_TRITON:
             param_c = cdata(m.weight)
             for _ in range(3):
                 x = torch.rand([10, 10], device="cuda", requires_grad=True)
-                torch.compiler.cudagraph_mark_step_begin()
+                torch.compiler.npugraph_mark_step_begin()
                 out1, alias_1, alias_2 = foo(m, x)
                 self.assertEqual(len({param_c, cdata(alias_1), cdata(alias_2)}), 1)
 
@@ -2541,16 +2556,16 @@ if HAS_CUDA_AND_TRITON:
                 ]
                 live_outputs = []
                 free_calls = 0
-                orig_free = torch._C._free_And_Remove_DeleterFn
+                orig_free = torch_npu._C._free_And_Remove_DeleterFn
 
                 def spy_free(storage_ptr):
                     nonlocal free_calls
-                    self.assertTrue(torch._C._has_Standard_Deleter(storage_ptr))
+                    self.assertTrue(torch_npu._C._has_Standard_Deleter(storage_ptr))
                     free_calls += 1
                     return orig_free(storage_ptr)
 
                 with unittest.mock.patch.object(
-                    torch._C, "_free_And_Remove_DeleterFn", spy_free
+                    torch_npu._C, "_free_And_Remove_DeleterFn", spy_free
                 ):
                     out = self.run_next_generation(foo, inputs[0])
                     expected = out.detach().clone()
@@ -2562,12 +2577,12 @@ if HAS_CUDA_AND_TRITON:
                     record_old_data_ptr = record_out.untyped_storage().data_ptr()
                     self.save_live_outputs(live_outputs, record_out)
                     self.assertEqual(free_calls, 1)
-                    self.assertTrue(torch._C._has_Standard_Deleter(cdata(out)))
+                    self.assertTrue(torch_npu._C._has_Standard_Deleter(cdata(out)))
 
                     replay_out = self.replay_next_generation(foo, inputs[2])
                     node = self.curr_node()
                     self.assertEqual(free_calls, 2)
-                    self.assertTrue(torch._C._has_Standard_Deleter(cdata(record_out)))
+                    self.assertTrue(torch_npu._C._has_Standard_Deleter(cdata(record_out)))
                     self.assertIs(replay_out, node.cached_tensor_outputs[0])
                     self.assertTrue(torch._C._is_cached_tensor(replay_out))
                     replay_old_data_ptr = replay_out.untyped_storage().data_ptr()
@@ -2576,7 +2591,7 @@ if HAS_CUDA_AND_TRITON:
                     next_out = self.replay_next_generation(foo, inputs[3])
                     self.save_live_outputs(live_outputs, next_out)
                     self.assertEqual(free_calls, 2)
-                    self.assertTrue(torch._C._has_Standard_Deleter(cdata(replay_out)))
+                    self.assertTrue(torch_npu._C._has_Standard_Deleter(cdata(replay_out)))
 
             self.assertEqual(out, expected)
             self.assertEqual(out + out, expected + expected)
@@ -2745,7 +2760,7 @@ if HAS_CUDA_AND_TRITON:
             )
 
             def run_pair(x):
-                torch.compiler.cudagraph_mark_step_begin()
+                torch.compiler.npugraph_mark_step_begin()
                 base = foo_cg([x])[0]
                 view = foo2_cg([base])[0]
                 return base, view
@@ -2855,7 +2870,7 @@ if HAS_CUDA_AND_TRITON:
                     for i in range(5)
                 ]
                 for i in range(3):
-                    torch.compiler.cudagraph_mark_step_begin()
+                    torch.compiler.npugraph_mark_step_begin()
                     producer_out = producer(producer_inputs[i])
                     producer_out_data_ptr = producer_out.untyped_storage().data_ptr()
                     consumer_out = consumer(producer_out)
@@ -2865,19 +2880,19 @@ if HAS_CUDA_AND_TRITON:
                     )
                     self.save_live_outputs(live_outputs, producer_out, consumer_out)
 
-                torch.compiler.cudagraph_mark_step_begin()
+                torch.compiler.npugraph_mark_step_begin()
                 producer_out = producer(producer_inputs[3])
                 producer_out_data_ptr = producer_out.untyped_storage().data_ptr()
                 self.save_live_outputs(live_outputs, producer_out)
 
-                torch.compiler.cudagraph_mark_step_begin()
+                torch.compiler.npugraph_mark_step_begin()
                 consumer_out = consumer(producer_out)
                 self.save_live_outputs(live_outputs, consumer_out)
                 self.assertNotEqual(
                     producer_out.untyped_storage().data_ptr(), producer_out_data_ptr
                 )
 
-                torch.compiler.cudagraph_mark_step_begin()
+                torch.compiler.npugraph_mark_step_begin()
                 self.save_live_outputs(live_outputs, producer(producer_inputs[4]))
 
         @torch._inductor.config.patch(
