@@ -30,7 +30,7 @@ from torch.testing._internal.inductor_utils import GPU_TYPE, HAS_GPU_AND_TRITON
 class PadMMTest(TestCase):
     def setUp(self):
         super().setUp()
-        if not is_big_gpu():
+        if not is_big_gpu() and GPU_TYPE != "npu":
             return self.skipTest("Need a big GPU to run max_autotune=True")
 
     @inductor_config.patch(
