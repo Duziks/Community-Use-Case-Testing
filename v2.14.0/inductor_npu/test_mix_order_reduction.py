@@ -405,6 +405,11 @@ class MixOrderReductionTest(TestBase):
             metrics.codegen_mix_order_reduction,
         )
 
+    @unittest.skipIf(
+        GPU_TYPE == "npu",
+        "NPU mix-order reduction does not use the device-side TMA descriptors "
+        "required to test xoffset advancement",
+    )
     @unittest.skipUnless(
         has_triton_tma_device(), "Test requires Triton TMA device support"
     )
@@ -482,6 +487,11 @@ class MixOrderReductionTest(TestBase):
                 .run(bwd_wrapper)
             )
 
+    @unittest.skipIf(
+        GPU_TYPE == "npu",
+        "NPU mix-order reduction does not use the device-side TMA descriptors "
+        "required to test xoffset advancement",
+    )
     @unittest.skipUnless(
         has_triton_tma_device(), "Test requires Triton TMA device support"
     )

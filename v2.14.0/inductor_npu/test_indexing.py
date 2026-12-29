@@ -1273,7 +1273,12 @@ class TestOptimizationHintIdentityExpansion(InductorTestCase):
 
 
 class TestLoopLocalLoadCSELifetime(InductorTestCase):
-    @unittest.skipIf(not HAS_CUDA_AND_TRITON, "requires CUDA and Triton")
+    @unittest.skipUnless(
+        torch.npu.is_available() and _dynamo.has_triton()
+        if GPU_TYPE == "npu"
+        else HAS_CUDA_AND_TRITON,
+        "requires CUDA or NPU with Triton",
+    )
     @config.patch(
         {
             "force_disable_caches": True,
@@ -1304,9 +1309,15 @@ class TestLoopLocalLoadCSELifetime(InductorTestCase):
         reduction_kernels = [kernel for kernel in kernels if "tl.sum(" in kernel]
         self.assertEqual(1, len(reduction_kernels))
         indirect_load = r"tl\.load\([^\n]*\+ \(tmp\d+"
-        FileCheck().check("for r0_offset in tl.range").check_regex(indirect_load).check(
-            "tl.store"
-        ).check_regex(indirect_load).run(reduction_kernels[0])
+        check = FileCheck()
+        if GPU_TYPE == "npu":
+            # The NPU loop that writes the division result follows the reduction.
+            check.check("tl.sum(").check_regex(r"for loop_r0_\d+ in range\(loops_r0_\d+\)")
+        else:
+            check.check("for r0_offset in tl.range")
+        check.check_regex(indirect_load).check("tl.store").check_regex(
+            indirect_load
+        ).run(reduction_kernels[0])
 
 
 if __name__ == "__main__":
