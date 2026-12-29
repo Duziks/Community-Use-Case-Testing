@@ -206,6 +206,12 @@ if COLLECT_EXPECT:
 # Note, in these skip/xfail dictionaries use a string as the key
 # for the default test, and a tuple of two strings for variants
 
+# [NPU-CHANGE] 严格模式（implicit_fallbacks=False）下允许隐式 fallback 的算子，
+# 与 test_torchinductor_opinfo.py 的 _IMPLICIT_FALLBACK_OPS 对齐。
+_IMPLICIT_FALLBACK_OPS = {
+    "linalg.matrix_sqrth",
+}
+
 inductor_skips = defaultdict(dict)
 
 
@@ -1299,6 +1305,19 @@ class TestInductorOpInfo(TestCase):
         op_name = op.name
         if op.variant_test_name:
             op_name += f".{op.variant_test_name}"
+
+        # [NPU-CHANGE] npu.npu_linalg_matrix_sqrth_backward 是私有反向算子，
+        # 没有 lowering/decomposition；严格模式下会抛 MissingOperatorWithoutDecomp。
+        # 仅为该算子临时开回隐式 fallback，测试结束自动还原。
+        if device_type == "npu" and op_name in _IMPLICIT_FALLBACK_OPS:
+            _prev_implicit_fallbacks = torch._inductor.config.implicit_fallbacks
+            torch._inductor.config.implicit_fallbacks = True
+            self.addCleanup(
+                setattr,
+                torch._inductor.config,
+                "implicit_fallbacks",
+                _prev_implicit_fallbacks,
+            )
 
         # Skip dtype=torch.uint8 for all ops except upsample and interpolate:
         allowed_dtypes = [f16, f32, f64, i32, i64, b8]
