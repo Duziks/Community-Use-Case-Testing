@@ -210,8 +210,24 @@ class TestOnlineSoftmax(TestCase):
                 expected_num_loop = 1
             self.assertEqual(code.count("for r0_offset in"), expected_num_loop)
 
+    @unittest.skipIf(
+        GPU_TYPE == "npu"
+        and os.environ.get("TORCHINDUCTOR_NPU_BACKEND", "default") == "default",
+        "Online reduction requires TORCHINDUCTOR_NPU_BACKEND=triton_experimental on NPU",
+    )
     @inductor_config.patch(strict_signed_zero=True)
     def test_prepare_softmax_signed_zero(self):
+        self._check_prepare_softmax_signed_zero(online=True)
+
+    if (
+        GPU_TYPE == "npu"
+        and os.environ.get("TORCHINDUCTOR_NPU_BACKEND", "default") == "default"
+    ):
+        @inductor_config.patch(strict_signed_zero=True)
+        def test_prepare_softmax_signed_zero_npu_default(self):
+            self._check_prepare_softmax_signed_zero(online=False)
+
+    def _check_prepare_softmax_signed_zero(self, *, online):
         def reduce_max(x):
             return x.amax(dim=-1, keepdim=True)
 
@@ -223,7 +239,11 @@ class TestOnlineSoftmax(TestCase):
         ref_max = torch.compile(reduce_max, fullgraph=True)(x)
         act, (code,) = run_and_get_code(torch.compile(_prepare_softmax), x, -1)
 
-        self.assertIn("online_softmax_reduce", code)
+        if online:
+            self.assertIn("online_softmax_reduce", code)
+        else:
+            self.assertIn("triton_helpers.max2_strict(", code)
+            self.assertEqual(ref[0].view(torch.int32), act[0].view(torch.int32))
         self.assertEqual(ref_max.view(torch.int32), act[0].view(torch.int32))
         self.assertEqual(ref[1], act[1])
 
