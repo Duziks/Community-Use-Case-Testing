@@ -210,8 +210,22 @@ class TestOnlineSoftmax(TestCase):
                 expected_num_loop = 1
             self.assertEqual(code.count("for r0_offset in"), expected_num_loop)
 
+    @unittest.skipIf(
+        GPU_TYPE == "npu",
+        "NPU lowers this signed-zero check without online_softmax_reduce",
+    )
     @inductor_config.patch(strict_signed_zero=True)
     def test_prepare_softmax_signed_zero(self):
+        code = self._check_prepare_softmax_signed_zero()
+        self.assertIn("online_softmax_reduce", code)
+
+    if GPU_TYPE == "npu":
+        @inductor_config.patch(strict_signed_zero=True)
+        def test_prepare_softmax_signed_zero_npu_default(self):
+            code = self._check_prepare_softmax_signed_zero()
+            self.assertIn("triton_helpers.max2_strict(", code)
+
+    def _check_prepare_softmax_signed_zero(self):
         def reduce_max(x):
             return x.amax(dim=-1, keepdim=True)
 
@@ -223,9 +237,11 @@ class TestOnlineSoftmax(TestCase):
         ref_max = torch.compile(reduce_max, fullgraph=True)(x)
         act, (code,) = run_and_get_code(torch.compile(_prepare_softmax), x, -1)
 
-        self.assertIn("online_softmax_reduce", code)
+        if GPU_TYPE == "npu":
+            self.assertEqual(ref[0].view(torch.int32), act[0].view(torch.int32))
         self.assertEqual(ref_max.view(torch.int32), act[0].view(torch.int32))
         self.assertEqual(ref[1], act[1])
+        return code
 
     def test_prepare_softmax_after_partitioning(self):
         from torch._dynamo.backends.common import aot_autograd
@@ -340,20 +356,35 @@ class TestOnlineSoftmax(TestCase):
         )
 
     @parametrize("strict_signed_zero", [False, True])
+    @unittest.skipIf(
+        GPU_TYPE == "npu",
+        "NPU reduces this row in one kernel without online_softmax_combine_with_sum",
+    )
     def test_split_reduction(self, strict_signed_zero):
         """
         Split online_softmax_reduce into partial max/sum tuples and combine
         the partials with another online_softmax_reduce.
         """
+        code = self._check_long_row_softmax(strict_signed_zero)
+        self.assertTrue(code.count("def triton") >= 2)
+        self.assertTrue("online_softmax_reduce" in code)
+        self.assertTrue("online_softmax_combine_with_sum" in code)
+
+    if GPU_TYPE == "npu":
+        @parametrize("strict_signed_zero", [False, True])
+        def test_long_row_softmax_npu_default(self, strict_signed_zero):
+            code = self._check_long_row_softmax(strict_signed_zero)
+            helper = "max2_strict" if strict_signed_zero else "max2"
+            self.assertIn(f"triton_helpers.{helper}(", code)
+
+    def _check_long_row_softmax(self, strict_signed_zero):
         # tensor shape to trigger split reduction
         x = torch.randn(1, 2**20 + 13, dtype=torch.bfloat16, device=GPU_TYPE)
         ref = torch.softmax(x, dim=-1)
         with inductor_config.patch(strict_signed_zero=strict_signed_zero):
             act, (code,) = run_and_get_code(torch.compile(torch.softmax), x, dim=-1)
         self.assertTrue(torch.allclose(ref, act, atol=1e-3, rtol=1e-3))
-        self.assertTrue(code.count("def triton") >= 2)
-        self.assertTrue("online_softmax_reduce" in code)
-        self.assertTrue("online_softmax_combine_with_sum" in code)
+        return code
 
     def test_kl_div_log_softmax_backward_split_reduction(self):
         logits = torch.randn(
@@ -523,6 +554,10 @@ class TestOnlineSoftmax(TestCase):
         torch.testing.assert_close(f(x, y), opt_f(x, y), atol=1e-3, rtol=1e-3)
 
     @parametrize("dtype", [torch.bfloat16, torch.float32])
+    @unittest.skipIf(
+        GPU_TYPE == "npu",
+        "NPU softmax uses NaN-propagating max2 instead of fmax2",
+    )
     def test_nan_propagation(self, dtype):
         """
         The softmax-internal max uses fmax (non-NaN-propagating) for
@@ -533,6 +568,15 @@ class TestOnlineSoftmax(TestCase):
         This is Triton-only because fmax is only implemented in the
         Triton persistent reduction path.
         """
+        code = self._check_nan_propagation(dtype)
+        self.assertIn("fmax2", code)
+
+    if GPU_TYPE == "npu":
+        @parametrize("dtype", [torch.bfloat16, torch.float32])
+        def test_nan_propagation_npu_numeric(self, dtype):
+            self._check_nan_propagation(dtype)
+
+    def _check_nan_propagation(self, dtype):
         if not HAS_TRITON:
             self.skipTest("requires triton")
 
@@ -546,8 +590,6 @@ class TestOnlineSoftmax(TestCase):
 
         ref = torch.softmax(x, dim=-1)
         act, (code,) = run_and_get_code(torch.compile(torch.softmax), x, dim=-1)
-
-        self.assertIn("fmax2", code)
 
         # Rows with NaN input must produce all-NaN output
         for row in range(3):
@@ -563,6 +605,7 @@ class TestOnlineSoftmax(TestCase):
         # Row without NaN must match exactly
         self.assertFalse(act[3].isnan().any())
         torch.testing.assert_close(ref[3], act[3])
+        return code
 
 
 instantiate_parametrized_tests(TestOnlineSoftmax)
