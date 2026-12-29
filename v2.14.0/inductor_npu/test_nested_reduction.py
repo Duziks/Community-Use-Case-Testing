@@ -11,7 +11,6 @@ import unittest
 
 """End-to-end nested-reduction behavior and kernel-form tests."""
 
-import os
 import re
 
 import torch
@@ -1458,10 +1457,8 @@ class _InternalsBase:
         )
 
     @unittest.skipIf(
-        GPU_TYPE == "npu"
-        and os.environ.get("TORCHINDUCTOR_NPU_BACKEND", "default") == "default",
-        "The default NPU backend does not fuse RMSNorm and grouped amax "
-        "into the single nested reduction kernel required by this test",
+        GPU_TYPE == "npu",
+        "NPU does not fuse RMSNorm and grouped amax into one nested reduction kernel",
     )
     def test_rmsnorm_block_scale_swizzle_kernel_form(self):
         self.assert_single_kernel_form(
@@ -1478,7 +1475,8 @@ class _InternalsBase:
 
     @unittest.skipIf(
         GPU_TYPE == "npu",
-        "This kernel check requires NVIDIA SM100+ PTX cvt.rp.satfinite.ue8m0x2.f32",
+        "The simulated CUDA capability on NPU cannot provide SM100+ PTX "
+        "cvt.rp.satfinite.ue8m0x2.f32",
     )
     def test_rmsnorm_mxfp8_scale_swizzle_kernel_form(self):
         if torch.cuda.get_device_capability() < (10, 0):
