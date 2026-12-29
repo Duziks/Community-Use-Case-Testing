@@ -426,7 +426,11 @@ class InductorProfilerTraceTests(TestCase):
 
             self.assertEqual(updated_trace["traceEvents"][6]["args"]["stack"], stack)
 
-    @xfailIfNoAcceleratorTriton
+    @(
+        unittest.skipUnless(_dynamo.has_triton(), "Triton is required on NPU")
+        if GPU_TYPE == "npu"
+        else xfailIfNoAcceleratorTriton
+    )
     @unittest.skipIf(not kineto_available(), "Kineto is required")
     def test_compile_timeline_provenance_survives_reset_scope(self):
         import torch._inductor.debug as inductor_debug
