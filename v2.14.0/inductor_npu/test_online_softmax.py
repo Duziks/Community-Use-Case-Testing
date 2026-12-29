@@ -360,17 +360,46 @@ class TestOnlineSoftmax(TestCase):
         )
 
     @parametrize("strict_signed_zero", [False, True])
+    @unittest.skipIf(
+        GPU_TYPE == "npu"
+        and os.environ.get("TORCHINDUCTOR_NPU_BACKEND") != "triton_experimental",
+        "Split online softmax requires TORCHINDUCTOR_NPU_BACKEND=triton_experimental",
+    )
     def test_split_reduction(self, strict_signed_zero):
         """
         Split online_softmax_reduce into partial max/sum tuples and combine
         the partials with another online_softmax_reduce.
         """
+        self._check_split_reduction(strict_signed_zero, split=True)
+
+    if (
+        GPU_TYPE == "npu"
+        and os.environ.get("TORCHINDUCTOR_NPU_BACKEND", "default") == "default"
+    ):
+        @parametrize("strict_signed_zero", [False, True])
+        def test_long_row_softmax_npu_default(self, strict_signed_zero):
+            self._check_split_reduction(strict_signed_zero, split=False)
+
+    def _check_split_reduction(self, strict_signed_zero, *, split):
+        from contextlib import ExitStack
+
         # tensor shape to trigger split reduction
         x = torch.randn(1, 2**20 + 13, dtype=torch.bfloat16, device=GPU_TYPE)
         ref = torch.softmax(x, dim=-1)
-        with inductor_config.patch(strict_signed_zero=strict_signed_zero):
+        with ExitStack() as stack:
+            stack.enter_context(inductor_config.patch(strict_signed_zero=strict_signed_zero))
+            if GPU_TYPE == "npu" and split:
+                from torch_npu._inductor.triton_experimental import config as te_config
+
+                # Keep this wide row on Triton and enable partial max/sum reduction.
+                stack.enter_context(te_config.patch(softmax_aclnn_max_fuse_numel=0))
+                stack.enter_context(inductor_config.patch(split_reductions=True))
             act, (code,) = run_and_get_code(torch.compile(torch.softmax), x, dim=-1)
         self.assertTrue(torch.allclose(ref, act, atol=1e-3, rtol=1e-3))
+        if not split:
+            helper = "max2_strict" if strict_signed_zero else "max2"
+            self.assertIn(f"triton_helpers.{helper}(", code)
+            return
         self.assertTrue(code.count("def triton") >= 2)
         self.assertTrue("online_softmax_reduce" in code)
         self.assertTrue("online_softmax_combine_with_sum" in code)
