@@ -3016,7 +3016,7 @@ if torch.npu.is_available() and _dynamo.has_triton():
             )
 
             def run_iter():
-                torch.compiler.cudagraph_mark_step_begin()
+                torch.compiler.npugraph_mark_step_begin()
                 x = torch.randn(
                     (10,), dtype=torch.float32, requires_grad=True, device="cuda"
                 )
@@ -3033,7 +3033,7 @@ if torch.npu.is_available() and _dynamo.has_triton():
                 with self.assertRaises(RuntimeError) as exc:
                     run_iter()
 
-            FileCheck().check("gradient tensor output of CUDAGraphs").check(
+            FileCheck().check("gradient tensor output of NPUGraphs").check(
                 "gradient accumulation"
             ).check(".grad tensor").run(str(exc.exception))
 
