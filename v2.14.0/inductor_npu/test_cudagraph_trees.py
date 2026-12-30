@@ -15,6 +15,24 @@ import torch.utils._triton as _torch_triton
 if not _torch_triton.has_triton():
     _torch_triton.has_triton = _dynamo.has_triton
 
+# torch 2.14 CPU wheel has no CUDA caching-allocator C symbols, while
+# transfer_to_npu makes torch.cuda.is_available() report True on NPU.
+# NPU always uses its caching allocator, so treat it as enabled for
+# inductor's cudagraph eligibility check.
+if not hasattr(torch._C, "_cuda_cudaCachingAllocator_is_enabled"):
+    torch._C._cuda_cudaCachingAllocator_is_enabled = lambda: True
+
+# torch_npu's NPUGraph tree manager tracks iterations with its own MarkStepBox
+# (torch_npu.npu._graph_tree_state), which upstream
+# torch.compiler.cudagraph_mark_step_begin() does not update. Route the generic
+# marker to torch_npu's mark_step_begin so graph trees can start a new
+# generation across training iterations.
+from torch_npu.npu._graph_tree_state import (
+    mark_step_begin as _npu_mark_step_begin,
+)
+
+torch.compiler.cudagraph_mark_step_begin = _npu_mark_step_begin
+
 # Owner(s): ["module: inductor"]
 # ruff: noqa: F841
 import contextlib
@@ -213,6 +231,12 @@ if HAS_CUDA_AND_TRITON:
         def tearDown(self):
             super().tearDown()
             torch._dynamo.reset()
+            # torch._dynamo.reset() only clears upstream CUDA cudagraph_trees
+            # containers; torch_npu keeps NPUGraph tree managers in its own
+            # per-device containers, so reset them explicitly.
+            from torch_npu.npu._graph_tree import reset_npugraph_trees
+
+            reset_npugraph_trees()
             gc.collect()
             torch.npu.empty_cache()
             self.graph_stack.close()
@@ -223,9 +247,14 @@ if HAS_CUDA_AND_TRITON:
             warnings.resetwarnings()
 
         def get_manager(self, device_index=None):
-            return torch._inductor.cudagraph_trees.get_container(
-                device_index if device_index else self.device_idx
-            ).tree_manager
+            device_index = self.device_idx if device_index is None else device_index
+            # torch_npu redirects inductor's cudagraphify to its own NPUGraph
+            # tree manager, so query the patched module-level get_manager
+            # (torch._inductor.cudagraph_trees.get_manager) instead of the
+            # upstream CUDA container, whose tree_manager is always None.
+            return torch._inductor.cudagraph_trees.get_manager(
+                device_index, create_if_none_exists=False
+            )
 
         def get_roots(self):
             return self.get_manager().get_roots()
