@@ -3349,7 +3349,7 @@ if torch.npu.is_available() and _dynamo.has_triton():
             # i=1, 2 copies (record, 1/3 inputs marked as static)
             # i>1, 0 copies (run)
             self.assertEqual(
-                counters["inductor"]["cudagraph_recorded_non_static_inputs"], 2
+                counters["inductor"]["npugraph_recorded_non_static_inputs"], 2
             )
 
         @torch._dynamo.config.patch("capture_dynamic_output_shape_ops", True)
@@ -4675,7 +4675,7 @@ if torch.npu.is_available() and _dynamo.has_triton():
                 any("CUDA Graph is empty" in str(w.message) for w in caught)
             )
             self.assertEqual(
-                counters["inductor"]["cudagraph_recorded_non_static_inputs"], 1
+                counters["inductor"]["npugraph_recorded_non_static_inputs"], 1
             )
             self.assertIsNotNone(self.get_manager())
 
