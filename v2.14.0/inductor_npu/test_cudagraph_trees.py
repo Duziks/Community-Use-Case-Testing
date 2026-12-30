@@ -15,6 +15,17 @@ import torch.utils._triton as _torch_triton
 if not _torch_triton.has_triton():
     _torch_triton.has_triton = _dynamo.has_triton
 
+# torch_npu's NPUGraph tree manager tracks iterations with its own MarkStepBox
+# (torch_npu.npu._graph_tree_state), which upstream
+# torch.compiler.cudagraph_mark_step_begin() does not update. Route the generic
+# marker to torch_npu's mark_step_begin so graph trees can start a new
+# generation across training iterations.
+from torch_npu.npu._graph_tree_state import (
+    mark_step_begin as _npu_mark_step_begin,
+)
+
+torch.compiler.cudagraph_mark_step_begin = _npu_mark_step_begin
+
 # Owner(s): ["module: inductor"]
 # ruff: noqa: F841
 import contextlib
@@ -43,6 +54,7 @@ from torch_npu.npu._graph_tree import (
     ExecutionState,
     get_container,
     npugraphify_impl as tree_cudagraphify_impl,
+    reset_npugraph_trees,
 )
 from torch._inductor.cudagraph_utils import PlaceholderInfo
 from torch._inductor.test_case import TestCase as InductorTestCase
@@ -228,6 +240,9 @@ if torch.npu.is_available() and _dynamo.has_triton():
         def tearDown(self):
             super().tearDown()
             torch._dynamo.reset()
+            # torch._dynamo.reset() only clears upstream cudagraph_trees
+            # containers; reset torch_npu's NPUGraph tree containers explicitly.
+            reset_npugraph_trees()
             gc.collect()
             torch.npu.empty_cache()
             self.graph_stack.close()
@@ -4070,7 +4085,7 @@ if torch.npu.is_available() and _dynamo.has_triton():
             compiled = torch.compile(model)
             for _ in range(3):
                 inp = torch.randn(4, 4, device="cuda")
-                torch.compiler.cudagraph_mark_step_begin()
+                torch.compiler.npugraph_mark_step_begin()
                 out = compiled(inp)
 
             self.assertEqual(out, (inp + 1) * 2)
@@ -4099,7 +4114,7 @@ if torch.npu.is_available() and _dynamo.has_triton():
             compiled = torch.compile(model)
             for _ in range(3):
                 inp = torch.randn(4, 4, device="cuda")
-                torch.compiler.cudagraph_mark_step_begin()
+                torch.compiler.npugraph_mark_step_begin()
                 out = compiled(inp)
 
             self.assertEqual(out, (inp + 1) * 2)
@@ -4145,7 +4160,7 @@ if torch.npu.is_available() and _dynamo.has_triton():
             compiled = torch.compile(model, mode="reduce-overhead")
             for _ in range(3):
                 inp = torch.randn(4, 4, device="cuda", requires_grad=True)
-                torch.compiler.cudagraph_mark_step_begin()
+                torch.compiler.npugraph_mark_step_begin()
                 out = compiled(inp)
                 out.sum().backward()
 
