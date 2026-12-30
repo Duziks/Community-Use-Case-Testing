@@ -9603,7 +9603,7 @@ for _name, _reason in (
     ("test_quantized_linear_bias_none", "FBGEMM quantized op is not implemented on NPU"),
     ("test_scatter_reduce_fallback", "scatter_reduce fallback fails to compile on NPU"),
 ):
-    _npu_test = f"{name}{GPU_TYPE}"
+    _npu_test = f"{_name}_{GPU_TYPE}"
     setattr(
         AOTInductorTestABICompatibleGpu,
         _npu_test,
