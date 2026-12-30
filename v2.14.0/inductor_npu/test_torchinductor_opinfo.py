@@ -1464,6 +1464,7 @@ _IMPLICIT_FALLBACK_OPS = {
     "nn.functional.multi_margin_loss",
     "nn.functional.multilabel_margin_loss",
     "nn.functional.smooth_l1_loss",
+    "linalg.matrix_sqrth",  # 私有反向 npu_linalg_matrix_sqrth_backward 无 lowering
 }
 
 def _run_op_and_grad(fn, t, args, kwargs):

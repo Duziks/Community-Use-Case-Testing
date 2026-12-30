@@ -1010,7 +1010,14 @@ class CompiledOptimizerTests(TestCase):
                 # strings embedded in async_compile_combo add a second copy of the
                 # loads/stores, so count the emitted kernel body markers instead.
                 self.assertIn("'grid_type': 'SequentialComboKernelGrid'", code)
-                self.assertEqual(code.count("tmp2 = tmp0 + tmp1"), 3)
+                # Subkernel branch bodies get distinct SSA temp numbering
+                # (tmp0..tmp8), so match the add pattern instead of fixed names.
+                add_bodies = [
+                    line
+                    for line in code.splitlines()
+                    if line.strip().startswith("tmp") and " + tmp" in line
+                ]
+                self.assertEqual(len(add_bodies), 3)
                 self.assertEqual(code.count("tl.store(out_ptr"), 3)
                 self.assertEqual(code.count("elif pid < num_blocks_"), 2)
                 self.assertNotIn("foreach_arg0", code)

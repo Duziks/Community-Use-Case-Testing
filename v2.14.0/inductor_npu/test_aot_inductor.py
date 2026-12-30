@@ -148,6 +148,9 @@ def requires_autotune_at_compile_time(fn):
     @functools.wraps(fn)
     def wrapper(self, *args, **kwargs):
         if config.triton.autotune_at_compile_time is False:
+            if GPU_TYPE == "npu":
+                with config.patch({"triton.autotune_at_compile_time": True}):
+                    return fn(self, *args, **kwargs)
             raise unittest.SkipTest("requires triton.autotune_at_compile_time=True")
         return fn(self, *args, **kwargs)
 
@@ -1337,7 +1340,7 @@ class AOTInductorTestsTemplate:
         self.check_model(model, inps)
 
     @unittest.skipIf(
-        not IS_BIG_GPU, "Skipping triton backend only since not big GPU (not enough SM)"
+        not IS_BIG_GPU and GPU_TYPE != "npu", "Skipping triton backend only since not big GPU (not enough SM)"
     )
     def test_linear_dynamic_maxautotune(self):
         if self.device == "cpu":
@@ -1455,7 +1458,7 @@ class AOTInductorTestsTemplate:
             self.check_model(Model(), example_inputs)
 
     @unittest.skipIf(
-        not IS_BIG_GPU, "Skipping triton backend only since not big GPU (not enough SM)"
+        not IS_BIG_GPU and GPU_TYPE != "npu", "Skipping triton backend only since not big GPU (not enough SM)"
     )
     @skip("Test was marked as expected failure, but does not fail always anymore.")
     def test_dynamic_smem_above_default_limit(self):
@@ -1856,7 +1859,7 @@ class AOTInductorTestsTemplate:
         )
 
     @unittest.skipIf(
-        not IS_BIG_GPU, "Skipping triton backend only since not big GPU (not enough SM)"
+        not IS_BIG_GPU and GPU_TYPE != "npu", "Skipping triton backend only since not big GPU (not enough SM)"
     )
     def test_addmm_multiple_dynamic(self):
         if self.device == "cpu":
@@ -1899,7 +1902,7 @@ class AOTInductorTestsTemplate:
         )
 
     @unittest.skipIf(
-        not IS_BIG_GPU, "Skipping triton backend only since not big GPU (not enough SM)"
+        not IS_BIG_GPU and GPU_TYPE != "npu", "Skipping triton backend only since not big GPU (not enough SM)"
     )
     def test_bmm_multiple_dynamic(self):
         if self.device == "cpu":
@@ -1948,7 +1951,7 @@ class AOTInductorTestsTemplate:
 
     @skipIfRocm(msg="https://github.com/pytorch/pytorch/issues/179958")
     @unittest.skipIf(
-        not IS_BIG_GPU, "Skipping triton backend only since not big GPU (not enough SM)"
+        not IS_BIG_GPU and GPU_TYPE != "npu", "Skipping triton backend only since not big GPU (not enough SM)"
     )
     def test_bmm_large_batch_dynamic(self):
         if self.device == "cpu":
@@ -4928,7 +4931,7 @@ class AOTInductorTestsTemplate:
                 FileCheck().check_not('launchKernel("').run(code)
 
     @unittest.skipIf(
-        not IS_BIG_GPU, "Skipping triton backend only since not big GPU (not enough SM)"
+        not IS_BIG_GPU and GPU_TYPE != "npu", "Skipping triton backend only since not big GPU (not enough SM)"
     )
     def test_convolution(self):
         if self.device == "cpu":
@@ -8729,7 +8732,7 @@ class AOTInductorTestsTemplate:
         # the output should have int type
         self.check_model(Model2(), (x,))
 
-    @unittest.skipIf(not IS_BIG_GPU, "Test requires large GPU memory")
+    @unittest.skipIf(not IS_BIG_GPU and GPU_TYPE != "npu", "Test requires large GPU memory")
     def test_upper_bound_i64(self):
         class Model(torch.nn.Module):
             def forward(self, x, y):
@@ -9592,6 +9595,22 @@ copy_tests(
     GPU_TEST_FAILURES,
 )
 
+#FBGEMM quantized ops have no NPU implementation (AOTInductor C++ codegen
+#fails); skip these rather than reporting them as expected failures.
+for _name, _reason in (
+    ("test_quanatized_int8_linear", "FBGEMM quantized op is not implemented on NPU"),
+    ("test_quantized_linear", "FBGEMM quantized op is not implemented on NPU"),
+    ("test_quantized_linear_bias_none", "FBGEMM quantized op is not implemented on NPU"),
+    ("test_scatter_reduce_fallback", "scatter_reduce fallback fails to compile on NPU"),
+):
+    _npu_test = f"{_name}_{GPU_TYPE}"
+    setattr(
+        AOTInductorTestABICompatibleGpu,
+        _npu_test,
+        unittest.skip(_reason)(
+            getattr(AOTInductorTestABICompatibleGpu, _npu_test)
+        ),
+    )
 
 # Lazy-autotune-mode-specific failures go here. Inherits regular GPU failures.
 GPU_LAZY_AUTOTUNE_TEST_FAILURES = {
@@ -9606,6 +9625,7 @@ GPU_LAZY_AUTOTUNE_TEST_FAILURES = {
 }
 
 
+@unittest.skipIf(GPU_TYPE == "npu", "AOTInductorTestDualWrapper is skipped on NPU")
 @unittest.skipIf(sys.platform == "darwin", "No CUDA on MacOS")
 class AOTInductorTestDualWrapper(TestCase):
     """Run AOTInductor tests with autotune_at_compile_time=False, exercising

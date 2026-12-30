@@ -1619,7 +1619,7 @@ class TestPatternMatcher(TestCase):
         self.assertEqual(
             actual, torch.nn.functional.gelu(torch.addmm(torch.sin(args[0]), *args[1:]))
         )
-        FileCheck().check("extern_kernels.addmm(").run(code[0])
+        FileCheck().check(_addmm_codegen_pattern()).run(code[0])
 
     def test_unfuse_same_shape_leaf_bias_addmm(self):
         class Mod(torch.nn.Module):
