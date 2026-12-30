@@ -3406,7 +3406,10 @@ class CPUReproTests(TestCase):
             torch._dynamo.reset()
             metrics.reset()
             self.common(fn, (x,), atol=1e-9, rtol=1e-6)
-            check_metrics_vec_kernel_count(1)
+            # torch_npu registers aten.expm1 in its global NPU fallback list,
+            # which replaces the vectorized CPU lowering with an aten fallback
+            # for every device. On this NPU tree, expect 0 vec kernels.
+            check_metrics_vec_kernel_count(0)
 
     @requires_vectorization
     @patch("torch.cuda.is_available", lambda: False)
