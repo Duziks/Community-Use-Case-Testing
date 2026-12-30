@@ -281,6 +281,21 @@ KERNEL_COUNT_OVERRIDES = {
 }
 # fmt: on
 
+if GPU_TYPE == "npu":
+    # NPU inductor generates more kernels than the CUDA/CPU baselines for
+    # tensor_lr optimizer steps, and foreach is not fused across params.
+    KERNEL_COUNT_OVERRIDES.update(
+        {
+            "test_adagrad_tensor_lr_cpu": lambda x: assert_expected_inline(x, """15"""),
+            "test_adagrad_tensor_lr_npu": lambda x: assert_expected_inline(x, """15"""),
+            "test_adagrad_tensor_lr_foreach_npu": lambda x: assert_expected_inline(
+                x, """5"""
+            ),
+            "test_sgd_tensor_lr_cpu": lambda x: assert_expected_inline(x, """5"""),
+            "test_sgd_tensor_lr_npu": lambda x: assert_expected_inline(x, """5"""),
+        }
+    )
+
 # also tracks currently supported optimizers
 KERNEL_COUNTS = {
     Adam: KernelCounts(multitensor=2, singletensor=8),
