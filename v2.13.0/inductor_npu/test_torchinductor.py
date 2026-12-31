@@ -15987,7 +15987,13 @@ def forward(self, arg0_1: "Sym(s77)", arg1_1: "Sym(s27)", arg2_1: "Sym(s53)", ar
             return U, rot, trans
 
         U_e, rot_e, trans_e = run(f)
-        U, rot, trans = run(foo_c)
+        # NPU leaves select_backward to Inductor's implicit fallback.
+        with (
+            config.patch(implicit_fallbacks=True)
+            if self.device == "npu"
+            else contextlib.nullcontext()
+        ):
+            U, rot, trans = run(foo_c)
 
         self.assertEqual(U, U_e)
         self.assertEqual(rot.grad, rot_e.grad)
@@ -19525,11 +19531,8 @@ if RUN_GPU:
             x = torch.randn(8, device=GPU_TYPE)
             fn_opt = torch.compile(fn)
             code = run_and_get_triton_code(fn_opt, x, 8)
-            # load should be masked
-            self.assertTrue(
-                "tl.load(in_ptr0 + (tmp0), x0_mask" in code
-                or "tl.load(in_ptr0 + (tmp0), (x0_mask).to(tl.int1)" in code
-            )
+            # Grid1D must mask the indirect load.
+            self.assertIn("tl.load(in_ptr0 + (tmp0), xmask)", code)
             self.assertEqual(fn(x, 8), fn_opt(x, 8))
 
         @config.patch("triton.prefer_nd_tiling", True)

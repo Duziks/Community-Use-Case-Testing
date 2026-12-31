@@ -1358,11 +1358,13 @@ class CommonTemplate:
             return a + b
 
         inps = (torch.rand((51, 51, 51), device=self.device, dtype=torch.float32),) * 3
+        is_npu = self.device == "npu"
         result, (code,) = self._run_and_compare(
             foo,
             *inps,
             expected_num_triton_kernels=1,
-            expected_num_block_pointers=3,
+            # NPU linear codegen uses masked pointers to enforce per-program bounds.
+            expected_num_block_pointers=0 if is_npu else 3,
             config_patches={
                 "triton.max_tiles": 3,
                 "triton.prefer_nd_tiling": True,
@@ -1370,7 +1372,11 @@ class CommonTemplate:
         )
 
         # Check for 3D tiling
-        self._assert_pointwise_ndims(code, 3)
+        if is_npu:
+            for axis in ("Z0", "Y1", "X2"):
+                self.assertIn(f"tl.arange(0, {axis}BLOCK_SUB)", code)
+        else:
+            self._assert_pointwise_ndims(code, 3)
 
     @torch._dynamo.config.patch({"capture_scalar_outputs": True})
     @parametrize("num_tile_candidates", (1, 2))
