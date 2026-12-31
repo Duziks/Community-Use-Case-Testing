@@ -7462,10 +7462,14 @@ for dtype in (torch.int32, torch.int64):
             return torch.celu_(x.clone(), alpha=0.0)
 
         x = torch.tensor([[-2.0, -0.5, 0.0], [1.0, 3.0, -4.0]], device=self.device)
-        self.assertRaisesRegex(RuntimeError, "alpha cannot be 0", lambda: fn(x))
         self.assertRaisesRegex(
             RuntimeError,
-            "alpha cannot be 0",
+            r"alpha (?:cannot be 0|must be finite and non-zero)",
+            lambda: fn(x),
+        )
+        self.assertRaisesRegex(
+            RuntimeError,
+            r"alpha (?:cannot be 0|must be finite and non-zero)",
             lambda: torch.compile(fn, backend="inductor")(x),
         )
 
