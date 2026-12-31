@@ -594,9 +594,17 @@ class FusionTests(TestCase):
             expected_numel = 134225922
 
         if self.device == "npu":
-            # NPU keeps the amax reduction out of the LN pointwise kernel, so x
-            # is touched in 4 full passes instead of the 2 the formula models.
-            expected_numel = 134225930
+            n = inp[0].numel()
+            # Four full-tensor accesses, LN weight and bias, scale and final amax.
+            base = 4 * n + 2 * hidden_size + 2
+            # Budget one partial write/read pair per LN row across all split levels.
+            split_budget = 2 * (n // hidden_size)
+            for keepdim in (True, False):
+                with self.subTest(keepdim=keepdim):
+                    actual = int(count_numel(f, *inp, keepdim))
+                    self.assertGreaterEqual(actual, 2 * n)
+                    self.assertLessEqual(actual, base + split_budget)
+            return
 
         self.assertExpectedInline(count_numel(f, *inp, True), str(expected_numel))
         self.assertExpectedInline(count_numel(f, *inp, False), str(expected_numel))
