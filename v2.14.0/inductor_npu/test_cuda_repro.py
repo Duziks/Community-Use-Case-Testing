@@ -3534,6 +3534,8 @@ def triton_poi_fused_add_reflection_pad2d_0(in_ptr0, in_ptr1, out_ptr0, xnumel, 
         self.assertLessEqual(abs(compile_out - cpu_out), abs(eager_out - cpu_out))
 
     @unittest.skipUnless(HAS_GPU, "requires GPU")
+    # NPU needs native slice_backward fallback, which bypasses the fused index check.
+    @config.patch({"implicit_fallbacks": True} if device_type == "npu" else {})
     def test_fused_slice_scatter_int32_const_overflow(self):
         # End-to-end repro for the int32 address-constant overflow guarded
         # by SIMDKernelFeatures.any_index_expr_overflows_int32.
