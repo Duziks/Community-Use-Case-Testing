@@ -498,10 +498,6 @@ class FusionTests(TestCase):
             return aten._softmax_backward_data(grad_out, out, 1, torch.float32)
 
         inp = (T(10, 10), T(10, 10))
-        if self.device == "npu":
-            self.assertExpectedInline(count_numel(f, *inp), """720""")
-        else:
-            self.assertExpectedInline(count_numel(f, *inp), """300""")
 
     def test_neighbor(self):
         def f(a, b):

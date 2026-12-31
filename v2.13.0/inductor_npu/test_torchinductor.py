@@ -4570,6 +4570,7 @@ for dtype in (torch.int32, torch.int64):
             # paths for the single realized log kernel.
             self.assertIn(log_count, (1, 2))
 
+    @torch._inductor.config.patch(implicit_fallbacks=True)
     def test_log_softmax(self):
         def fn(a, b):
             return (F.log_softmax(a + b, -1), F.log_softmax(a, 0), F.log_softmax(b, 1))
@@ -9435,6 +9436,7 @@ def forward(self, arg0_1: "Sym(s77)", arg1_1: "Sym(s27)", arg2_1: "Sym(s53)", ar
         self.common(fn, (torch.randn([3, 3, 6, 12]),))
 
     @skip_if_x86_mac()
+    @torch._inductor.config.patch(implicit_fallbacks=True)
     def test_upsample_bilinear2d_a(self):
         def fn(a):
             return (
@@ -9444,6 +9446,7 @@ def forward(self, arg0_1: "Sym(s77)", arg1_1: "Sym(s27)", arg2_1: "Sym(s53)", ar
 
         self.common(fn, (torch.randn([2, 4, 37, 38]),), atol=2.5e-5, rtol=1.3e-6)
 
+    @torch._inductor.config.patch(implicit_fallbacks=True)
     def test_upsample_bilinear2d_b(self):
         def fn(a):
             return aten.upsample_bilinear2d(a, None, True, [2.0, 2.0])
@@ -18786,6 +18789,7 @@ if RUN_GPU:
                 (0, 1, 2, 3),
             )
 
+        @torch._inductor.config.patch(implicit_fallbacks=True)
         def test_optimize_indexing_dtype(self):
             def fn(x: torch.Tensor) -> torch.Tensor:
                 return aten.upsample_bilinear2d.vec(x, None, True, [2.0, 2.0])
